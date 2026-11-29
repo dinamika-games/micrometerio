@@ -34,6 +34,20 @@ export interface MarkerView {
   readonly age: number;
 }
 
+/** A marker as the detector read it this moment (not through the plate model). */
+export interface DetectionView {
+  /** Image px, the marker's own TL, TR, BR, BL (as printed). */
+  readonly corners: readonly Xy[];
+  /** The 16 bits read, bit 15 the top left cell, row by row; 1 = white. */
+  readonly code: number;
+  /** Read, but rejected as inconsistent with the plate. */
+  readonly rejected: boolean;
+  /** Seconds since it was first found. */
+  readonly age: number;
+  /** 1 while seen, down to 0 as it fades out after being lost. */
+  readonly fade: number;
+}
+
 export interface GridStyle {
   /** Minor spacing, mm. */
   readonly minor: number;
@@ -71,6 +85,7 @@ export interface RenderScene {
   readonly plate: PlateSpec | null;
   readonly printerScale: Xy;
   readonly markers: readonly MarkerView[];
+  readonly detections: readonly DetectionView[];
   readonly grid: GridStyle;
   /** Seconds since the plate was found (for the ripple). */
   readonly lockAge: number;

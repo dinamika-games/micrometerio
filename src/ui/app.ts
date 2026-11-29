@@ -13,8 +13,9 @@ import { ENDPOINT_PIXELS, lengthUncertaintyMm, type UncertaintyContext } from ".
 import { formatLength, formatSpacing } from "../measurement/units.ts";
 import { CanvasRenderer, drawPictureForExport, plateToScreen } from "../rendering/canvas-renderer.ts";
 import { PALETTE, burst, drawOverlay, stepSparkles, type LineLabel, type OverlayBlob, type OverlayRuler, type OverlayScene, type Sparkle } from "../rendering/overlay.ts";
-import { fromScreen, toScreen, type Loupe, type MarkerView, type PictureRenderer, type RenderScene, type SourceImage, type ViewMode, type ViewTransform, type Xy } from "../rendering/scene.ts";
+import { fromScreen, toScreen, type DetectionView, type Loupe, type MarkerView, type PictureRenderer, type RenderScene, type SourceImage, type ViewMode, type ViewTransform, type Xy } from "../rendering/scene.ts";
 import { WebGpuRenderer } from "../rendering/webgpu-renderer.ts";
+import { DetectionTracker } from "../rendering/detections.ts";
 import { DEFAULT_SETTINGS, GRID_COLOURS, SettingsStore, printerCalibrated, printerScale, type Settings } from "../storage/settings.ts";
 import { LIVE_OPTIONS, STILL_OPTIONS, type Analysis, type BlobData } from "../workers/analyse.ts";
 import { VisionClient } from "../workers/client.ts";
@@ -81,6 +82,9 @@ export class App {
   private plateSeenAt = -Infinity;
   private lockStart = -Infinity;
   private readonly markerSince = new Map<number, { state: MarkerView["state"]; since: number }>();
+  /** The markers as the detector reads them, followed for the effects. */
+  private readonly detections = new DetectionTracker();
+  private detectionViews: DetectionView[] = [];
   private jitterMm = NaN;
   private lastCentre: Xy | null = null;
   private quality: QualityAssessment = { level: "red", hints: ["show-plate"], score: 0 };
@@ -509,6 +513,7 @@ export class App {
 
   private resetAnalysis(): void {
     this.analysis = null;
+    this.detections.reset();
     this.mapping = null;
     this.blobs = [];
     this.lastCentre = null;
@@ -520,6 +525,7 @@ export class App {
     this.still = bitmap;
     this.stillVersion++;
     this.sourceKind = "still";
+    this.detections.reset();
     this.source = { element: bitmap, width: bitmap.width, height: bitmap.height, version: this.stillVersion, live: false };
     $("welcome").hidden = true;
     this.updateCaptureButton();
@@ -657,6 +663,12 @@ export class App {
 
   private applyAnalysis(analysis: Analysis, live: boolean): void {
     const t = this.now();
+    // A still picture is a new picture: its markers are revealed afresh.
+    if (!live) this.detections.reset();
+    this.detections.update(
+      analysis.markers.map((m) => ({ id: m.id, corners: m.corners.map(([x, y]) => ({ x, y })), rejected: m.inlier === false })),
+      t,
+    );
     const mapping = analysis.plateToImage ? PlaneMapping.fromPlateToImage(analysis.plateToImage) : null;
     const plate = analysis.plateId ? plateById(analysis.plateId) ?? null : null;
     if (mapping && plate) {
@@ -881,6 +893,7 @@ export class App {
       plate: this.mapping ? this.plate : null,
       printerScale: printerScale(this.settings),
       markers: this.markerViews(),
+      detections: this.detectionViews,
       grid: this.gridStyle(view),
       lockAge: this.now() - this.lockStart,
       searching: this.sourceKind === "camera" && !this.frozen && !this.mapping,
@@ -1100,6 +1113,7 @@ export class App {
     const dt = Math.min(0.1, (time - this.lastFrameTime) / 1000);
     this.lastFrameTime = time;
     this.pumpCamera();
+    this.detectionViews = this.detections.views(this.now(), dt, this.sourceKind !== "camera" || this.frozen);
     const view = this.view();
     const scene = this.sceneFor(view);
     try {
@@ -1291,6 +1305,7 @@ export class App {
       searching: false,
       lockAge: 10,
       markers: [],
+      detections: [],
     };
     drawPictureForExport(ctx, scene, unit);
     const overlayCanvas = document.createElement("canvas");

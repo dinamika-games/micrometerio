@@ -3,8 +3,26 @@
 // the picture, the grid, the rectified view, the effects and the loupe
 // (src/rendering/picture-shader.ts).
 
-import { MAX_MARKERS, MIPMAP_SHADER, PICTURE_SHADER, UNIFORM_VEC4S } from "./picture-shader.ts";
-import type { PictureRenderer, RenderScene } from "./scene.ts";
+import { applyMat3, fitHomographyDlt, type Mat3 } from "../geometry/homography.ts";
+import { DETECTIONS_AT, MAX_DETECTIONS, MAX_MARKERS, MIPMAP_SHADER, PICTURE_SHADER, UNIFORM_VEC4S } from "./picture-shader.ts";
+import type { DetectionView, PictureRenderer, RenderScene } from "./scene.ts";
+
+const UNIT_SQUARE = [
+  { x: 0, y: 0 },
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+
+/** Image px -> uv over the marker (0..1, as printed), scaled so that w > 0 in front; null if degenerate. */
+function markerUv(detection: DetectionView): Mat3 | null {
+  const h = fitHomographyDlt(detection.corners, UNIT_SQUARE);
+  if (h === null) return null;
+  const c = detection.corners.reduce((a, p) => ({ x: a.x + p.x / 4, y: a.y + p.y / 4 }), { x: 0, y: 0 });
+  const w = h[6] * c.x + h[7] * c.y + h[8];
+  if (!Number.isFinite(applyMat3(h, c.x, c.y).x) || w === 0) return null;
+  return (w > 0 ? h : h.map((v) => -v)) as unknown as Mat3;
+}
 
 export class WebGpuRenderer implements PictureRenderer {
   readonly kind = "webgpu" as const;
@@ -165,6 +183,19 @@ export class WebGpuRenderer implements PictureRenderer {
     const markers = scene.markers.slice(0, MAX_MARKERS);
     set(13, [loupe?.source.x ?? 0, loupe?.source.y ?? 0, dpr, markers.length]);
     set(14, [sx, sy, 0, 0]);
+    let detections = 0;
+    for (const detection of scene.detections) {
+      if (detections >= MAX_DETECTIONS) break;
+      const h = markerUv(detection);
+      if (h === null) continue;
+      const at = DETECTIONS_AT + 4 * detections;
+      set(at, h.slice(0, 3));
+      set(at + 1, h.slice(3, 6));
+      set(at + 2, h.slice(6, 9));
+      set(at + 3, [detection.code, detection.age, detection.fade, detection.rejected ? 1 : 0]);
+      detections++;
+    }
+    set(15, [detections, 0, 0, 0]);
     markers.forEach((view, k) => {
       const m = view.marker;
       set(17 + 2 * k, [m.center[0] * sx, m.center[1] * sy, m.size * s, (m.rotationDeg * Math.PI) / 180]);

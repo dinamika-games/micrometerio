@@ -5,7 +5,7 @@
 // line in the picture), and the rectified view is drawn as a mesh of small
 // affine triangles.
 
-import { applyMat3 } from "../geometry/homography.ts";
+import { applyMat3, fitHomographyDlt } from "../geometry/homography.ts";
 import { platePoint } from "../geometry/types.ts";
 import { MIN_OPTICAL_PIXELS_PER_CELL } from "../measurement/grid.ts";
 import { toScreen, type PictureRenderer, type RenderScene, type Xy } from "./scene.ts";
@@ -181,14 +181,15 @@ export function drawPlateDecorations(ctx: Ctx, scene: RenderScene, lineScale: nu
     ctx.restore();
   }
 
-  // Markers.
+  // The plate's markers that are not read (the ones read are drawn as detections).
   for (const view of scene.markers) {
+    if (view.state === "seen") continue;
     const corners = view.marker.corners.map(([x, y]) => plateToScreen(scene, { x: x * scene.printerScale.x, y: y * scene.printerScale.y }));
     if (corners.some((c) => c === null)) continue;
     const pts = corners as Xy[];
     const cx = pts.reduce((a, p) => a + p.x, 0) / 4;
     const cy = pts.reduce((a, p) => a + p.y, 0) / 4;
-    const grow = view.state === "seen" ? 1.18 : 1.08;
+    const grow = 1.08;
     ctx.beginPath();
     pts.forEach((p, i) => {
       const x = cx + (p.x - cx) * grow;
@@ -198,18 +199,9 @@ export function drawPlateDecorations(ctx: Ctx, scene: RenderScene, lineScale: nu
     });
     ctx.closePath();
     ctx.lineWidth = 2.5 * lineScale;
-    if (view.state === "seen") {
-      ctx.setLineDash([]);
-      ctx.strokeStyle = "rgba(51,255,190,0.95)";
-      ctx.shadowColor = "rgba(51,255,190,0.8)";
-      ctx.shadowBlur = 10 * lineScale;
-    } else {
-      ctx.setLineDash([6 * lineScale, 5 * lineScale]);
-      ctx.strokeStyle = view.state === "missing" ? `rgba(255,140,64,${0.55 + 0.45 * Math.sin(scene.time * 4)})` : "rgba(255,77,90,0.9)";
-      ctx.shadowBlur = 0;
-    }
+    ctx.setLineDash([6 * lineScale, 5 * lineScale]);
+    ctx.strokeStyle = view.state === "missing" ? `rgba(255,140,64,${0.55 + 0.45 * Math.sin(scene.time * 4)})` : "rgba(255,77,90,0.9)";
     ctx.stroke();
-    ctx.shadowBlur = 0;
     ctx.setLineDash([]);
   }
 
@@ -227,6 +219,49 @@ export function drawPlateDecorations(ctx: Ctx, scene: RenderScene, lineScale: nu
     }
     ctx.strokeStyle = `rgba(140,255,230,${alpha})`;
     ctx.lineWidth = 4 * lineScale;
+    ctx.stroke();
+  }
+}
+
+/** Image px -> device px for this scene (null where it cannot be shown). */
+function imageToScreen(scene: RenderScene, p: Xy): Xy | null {
+  if (scene.mode === "image") return toScreen(scene.view, p);
+  if (scene.mapping === null) return null;
+  const h = scene.mapping.imageToPlate;
+  if (h[6] * p.x + h[7] * p.y + h[8] <= 0) return null;
+  return toScreen(scene.view, applyMat3(h, p.x, p.y));
+}
+
+/** The markers as read: a simpler take on the shader's effect (outline, then the code revealed cell by cell). */
+function drawDetections(ctx: Ctx, scene: RenderScene, lineScale: number): void {
+  for (const detection of scene.detections) {
+    const toImage = fitHomographyDlt([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], detection.corners);
+    if (toImage === null) continue;
+    const at = (u: number, v: number) => imageToScreen(scene, applyMat3(toImage, u, v));
+    const [r, g, b] = detection.rejected ? [255, 77, 90] : [51, 255, 190];
+    const strength = (0.3 + 0.62 * (1 - smoothstep(0.6, 1.6, detection.age))) * detection.fade;
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 4; col++) {
+        const index = row * 4 + col;
+        const shown = smoothstep(0.06 + index * 0.02, 0.12 + index * 0.02, detection.age);
+        if (shown <= 0) continue;
+        const quad = [at((col + 1) / 6, (row + 1) / 6), at((col + 2) / 6, (row + 1) / 6), at((col + 2) / 6, (row + 2) / 6), at((col + 1) / 6, (row + 2) / 6)];
+        if (quad.some((q) => q === null)) continue;
+        const white = ((detection.code >> (15 - index)) & 1) === 1;
+        ctx.fillStyle = white ? `rgba(${r},${g},${b},${(strength * shown).toFixed(3)})` : `rgba(5,18,31,${(0.85 * strength * shown).toFixed(3)})`;
+        ctx.beginPath();
+        (quad as Xy[]).forEach((q, i) => (i === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    const outline = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
+    if (outline.some((q) => q === null)) continue;
+    ctx.beginPath();
+    (outline as Xy[]).forEach((q, i) => (i === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
+    ctx.closePath();
+    ctx.strokeStyle = `rgba(${r},${g},${b},${(0.95 * detection.fade).toFixed(3)})`;
+    ctx.lineWidth = 2.5 * lineScale;
     ctx.stroke();
   }
 }
@@ -258,6 +293,7 @@ export class CanvasRenderer implements PictureRenderer {
     ctx.fillRect(0, 0, scene.width, scene.height);
     if (scene.source && (!scene.source.live || (scene.source.element as HTMLVideoElement).readyState >= 2)) drawImageWarped(ctx, scene);
     drawPlateDecorations(ctx, scene, dpr);
+    drawDetections(ctx, scene, dpr);
 
     if (scene.searching) {
       const y = ((scene.time * 0.35) % 1) * 1.3 - 0.15;

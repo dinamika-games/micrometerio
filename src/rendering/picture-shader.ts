@@ -1,7 +1,8 @@
 // The WGSL shader of the picture layer. One full-screen pass computes, for
 // every pixel: where it is in the camera picture and on the plate (through
 // the homography, both ways), the camera colour, the metric grid, the
-// effects on the markers, the ripple when the plate is found, the loupe and
+// effects on the markers (the code read off every marker found, revealed
+// cell by cell; the plate's missing ones), the ripple when the plate is found, the loupe and
 // a vignette.
 //
 // The grid is exact under perspective because every pixel is mapped to the
@@ -12,8 +13,12 @@
 // resolved.
 
 export const MAX_MARKERS = 8;
+/** Raw detections drawn (the plates have at most 8 markers; a few spare for stray ones). */
+export const MAX_DETECTIONS = 12;
+/** The first vec4 of the detections in the uniform buffer. */
+export const DETECTIONS_AT = 17 + 2 * MAX_MARKERS;
 /** Floats in the uniform buffer (vec4 each). */
-export const UNIFORM_VEC4S = 17 + 2 * MAX_MARKERS;
+export const UNIFORM_VEC4S = DETECTIONS_AT + 4 * MAX_DETECTIONS;
 
 export const PICTURE_SHADER = /* wgsl */ `
 struct U {
@@ -28,9 +33,11 @@ struct U {
   loupe: vec4f,      // centre x, y, radius (device px), magnification (0: off)
   loupeSrc: vec4f,   // source x, y (device px), device pixel ratio, marker count
   scale: vec4f,      // printer scale x, y, _, _
-  pad0: vec4f,
+  counts: vec4f,     // detection count, _, _, _
   pad1: vec4f,
   markers: array<vec4f, ${2 * MAX_MARKERS}>, // (cx, cy, size, rotation), (state 1 seen 2 missing 3 rejected, age, _, _)
+  // Per detection: image px -> marker uv (0..1 over the marker, as printed) in three rows, then (code, age, fade, rejected).
+  detections: array<vec4f, ${4 * MAX_DETECTIONS}>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -57,10 +64,11 @@ fn sdBox(p: vec2f, half: vec2f) -> f32 {
   return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);
 }
 
+// Overshoots a little and settles: a spring. (No pow(): it is undefined for a negative base.)
 fn springOut(t0: f32) -> f32 {
-  let t = clamp(t0, 0.0, 1.0);
+  let a = clamp(t0, 0.0, 1.0) - 1.0;
   let s = 2.0;
-  return 1.0 + (s + 1.0) * pow(t - 1.0, 3.0) + s * pow(t - 1.0, 2.0);
+  return 1.0 + (s + 1.0) * a * a * a + s * a * a;
 }
 
 // Antialiased grid lines of one spacing: returns (coverage, distance in px).
@@ -158,7 +166,8 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       colour = over(colour, tint, max(max(minorA, majorA), axisA) * alpha * min(shimmer, 1.25));
     }
 
-    // The markers: lock-on brackets on the seen ones, a calling dashed outline on the missing ones.
+    // The plate's markers that are not read (or not trusted): a dashed outline
+    // that calls for attention. The ones read are drawn below, as detections.
     let count = i32(u.loupeSrc.w);
     for (var k = 0; k < ${MAX_MARKERS}; k = k + 1) {
       if (k >= count) { break; }
@@ -169,25 +178,9 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       let d = plate - m0.xy;
       let local = vec2f(c * d.x - s * d.y, s * d.x + c * d.y) / m0.z;    // marker units, centre 0
       let state = m1.x;
-      let age = m1.y;
       let aa = max(max(rate.x, rate.y) / m0.z, 1e-4) * 1.5;
-      if (state < 1.5) {
-        // Seen: brackets lock on from far out and breathe.
-        let lockOn = springOut(age / 0.45);
-        let scale = mix(2.2, 1.18, lockOn);
-        let sd = sdBox(local / scale, vec2f(0.5));
-        let edge = 1.0 - smoothstep(0.0, aa * 1.5 / scale + 0.012, abs(sd));
-        let corner = step(0.28, min(abs(local.x), abs(local.y)) / scale);
-        let teal = vec3f(0.2, 1.0, 0.75);
-        let breathe = 0.75 + 0.25 * sin(time * 3.0 + f32(k));
-        colour = over(colour, teal, edge * corner * 0.95 * smoothstep(0.0, 0.15, age));
-        let halo = exp(-max(sdBox(local, vec2f(0.5)), 0.0) * 9.0) * step(0.0, sdBox(local, vec2f(0.5)));
-        colour = colour + teal * halo * 0.18 * breathe;
-        // The flash when it is first seen.
-        let flash = exp(-age * 5.0) * step(sdBox(local, vec2f(0.5)), 0.0);
-        colour = over(colour, vec3f(0.85, 1.0, 0.95), 0.6 * flash);
-      } else {
-        // Missing (2) or rejected (3): a dashed outline that calls for attention.
+      if (state > 1.5) {
+        // Missing (2) or rejected (3).
         let sd = sdBox(local, vec2f(0.54));
         let edge = 1.0 - smoothstep(0.0, aa + 0.015, abs(sd));
         let perimeter = atan2(local.y, local.x);
@@ -197,6 +190,84 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
         colour = over(colour, warm, edge * dash * pulse * 0.9);
       }
     }
+  }
+
+  // The markers as the detector reads them, with or without a plate: brackets
+  // lock on, the code read pops out large and springs back onto the marker,
+  // its cells lighting up one after the other under a sweeping line, and a
+  // ring pings outward. Teal when read, red when rejected by the plate.
+  let canDraw = u.image.z > 0.5 && inFront && (plateValid || !isFlat);
+  let nDetections = i32(u.counts.x);
+  for (var k = 0; k < ${MAX_DETECTIONS}; k = k + 1) {
+    if (k >= nDetections) { break; }
+    let r0 = u.detections[4 * k];
+    let r1 = u.detections[4 * k + 1];
+    let r2 = u.detections[4 * k + 2];
+    let p = u.detections[4 * k + 3];
+    let hq = hmap(r0, r1, r2, img);
+    if (!canDraw || hq.z <= 0.0) { continue; }
+    let uv = hq.xy / hq.z;
+    if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) > 1.8) { continue; }
+    // How much uv changes over a device pixel (for antialiasing), through the image derivatives.
+    let hx = hmap(r0, r1, r2, img + ix);
+    let hy = hmap(r0, r1, r2, img + iy);
+    let fw = max(length(hx.xy / hx.z - uv), length(hy.xy / hy.z - uv)) + 1e-5;
+
+    let code = u32(p.x + 0.5);
+    let age = p.y;
+    let fade = p.z;
+    let tint = select(vec3f(0.2, 1.0, 0.75), vec3f(1.0, 0.3, 0.35), p.w > 0.5);
+    let hot = vec3f(1.0, 0.98, 0.85);
+    let ink = vec3f(0.02, 0.07, 0.12);
+    let d = sdBox(uv - 0.5, vec2f(0.5));
+
+    // A soft glow around the marker, breathing a little.
+    let breathe = 0.8 + 0.2 * sin(time * 4.0 + f32(k));
+    colour = colour + tint * (0.3 * exp(-max(d, 0.0) * 6.0) * step(0.0, d) * breathe * fade);
+
+    // The ping: a ring that runs outward when the marker is first found.
+    let ring = 0.05 + age * 1.3;
+    let ringWidth = 0.05 + 1.5 * fw;
+    colour = over(colour, hot, fade * (1.0 - smoothstep(0.0, 0.5, age)) * (1.0 - smoothstep(0.0, ringWidth, abs(d - ring))));
+
+    // The code as it was read: it pops out large, then springs back onto the marker.
+    let pop = mix(2.0, 1.0, springOut(age / 0.55));
+    let cuv = (uv - 0.5) / pop + 0.5;
+    let inCode = sdBox(cuv - 0.5, vec2f(0.5));
+    if (inCode < 0.0) {
+      let cell = clamp(vec2i(floor(cuv * 6.0)), vec2i(0), vec2i(5));
+      let border = cell.x == 0 || cell.y == 0 || cell.x == 5 || cell.y == 5;
+      let index = select((cell.y - 1) * 4 + (cell.x - 1), 0, border);
+      let revealAt = 0.06 + f32(index) * 0.02;
+      let shown = smoothstep(revealAt, revealAt + 0.06, age);
+      let flash = step(revealAt, age) * exp(-max(age - revealAt, 0.0) * 10.0);
+      // Strong while it pops, then calm, so that the picture shows through.
+      let strength = mix(0.3, 0.92, 1.0 - smoothstep(0.6, 1.6, age)) * shown * fade;
+      let lines = 0.85 + 0.15 * sin(cuv.y * 60.0 - time * 9.0);
+      let white = !border && ((code >> u32(15 - index)) & 1u) == 1u;
+      if (white) {
+        colour = over(colour, mix(tint, hot, 0.2 + 0.7 * flash) * lines, strength);
+      } else {
+        colour = over(colour, ink, strength * 0.85);
+      }
+      // The sweep: a bright line running down over the code as it is read.
+      let sweepY = (age - 0.04) / 0.4;
+      let band = exp(-abs(cuv.y - sweepY) * 30.0) * (1.0 - smoothstep(0.95, 1.15, sweepY)) * step(sweepY, 1.15);
+      colour = over(colour, hot, 0.9 * band * fade);
+    }
+    // The outline of the code.
+    let outline = 1.0 - smoothstep(0.0, 0.03 + 1.2 * fw / pop, abs(inCode));
+    colour = over(colour, tint, outline * 0.9 * fade);
+
+    // The brackets at the corners, locking on from far out.
+    let unlocked = 1.0 - smoothstep(0.0, 0.3, age);
+    let lock = 1.0 - unlocked * unlocked * unlocked;
+    let scale = mix(2.4, 1.16, lock);
+    let b = abs(uv - 0.5) / scale;
+    let edge = abs(max(b.x, b.y) - 0.5);
+    let width = 0.045 + 1.5 * fw / scale;
+    let bracket = (1.0 - smoothstep(width * 0.5, width, edge)) * step(0.27, min(b.x, b.y));
+    colour = over(colour, mix(tint, hot, 0.25 + 0.5 * (1.0 - lock)), bracket * fade);
   }
 
   // Searching: a soft scan line sweeping down.
