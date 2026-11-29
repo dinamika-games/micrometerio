@@ -37,7 +37,7 @@ No backend, no account, no ads, no tracking: all image processing happens on the
   | Ring 5 cm | ⌀ 50 mm, hole ⌀ 24 mm | 6 (38–43) | bites, scratches, larger spots |
   | Ring 7 cm | ⌀ 70 mm, hole ⌀ 36 mm | 6 (44–49) | anything that cannot be put on paper |
 
-  Real `DICT_4X4_50` ArUco markers (checked against OpenCV), a white measurement area or hole, printed millimetre ticks, the plate id, the size, printing instructions, and two 100 mm bars for the **printer check** (measured lengths correct the plate separately along X and Y).
+  Real `DICT_4X4_50` ArUco markers (checked against OpenCV), a white measurement area or hole, printed millimetre ticks, the plate id, the size, printing instructions, and two 100 mm bars for an optional **printer check**. The plate geometry is known exactly from the configuration, so nothing has to be calibrated before measuring. A printer's scale error, though, cannot be seen in a photo (a plate printed 1 % too large looks like one seen from a little closer). Measuring the bars with a ruler corrects it, separately along X and Y.
 * **Marker detection** in a Web Worker (js-aruco2 candidates, corners refined between the pixels, one wrong cell corrected), **plate recognition** from the marker ids, a **robust homography** (all marker pairs as hypotheses, inconsistent markers rejected, Levenberg–Marquardt on the reprojection error), and checks against degenerate or mirrored configurations.
 * **Perspective-correct metric grid** (10 mm … 10 µm, or automatic): exact under perspective, with major and minor lines, axis labels, origin, crosshair, scale bar, colour and opacity. Subdivisions the camera cannot resolve are hidden, whatever the digital zoom.
 * **Photo and flat view**: the camera picture, or the plate rectified to a top-down view.
@@ -52,7 +52,7 @@ Later phases (camera calibration, area/angle/circle tools, the scientific notebo
 
 ## Using it
 
-1. **Print** a plate from Menu → *Print the plates* at 100 % ("Actual size", never "Fit to page"). Measure the two 100 mm bars with a ruler; if they are off, enter the lengths in Menu → *Printer check*. Glue the plate onto card.
+1. **Print** a plate from Menu → *Print the plates* at 100 % ("Actual size", never "Fit to page"). Glue the plate onto card. *Optional:* for the most exact results, measure the two 100 mm bars with a ruler and enter the lengths in Menu → *Printer check*.
 2. Put the specimen in the white area (or lay a ring flat on the skin with the spot in the hole).
 3. **Start the camera** and hold the phone straight above the plate, so that the markers can be seen. Wait for the green light.
 4. **Capture** for a sharp still; **Measure** to set points (drag for the loupe); **Grid** for spacing and colour; **Save** to keep the picture.

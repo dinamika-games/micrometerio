@@ -5,7 +5,7 @@ import type { PlateSpec, PlatesConfig, PlateMarker } from "../../src/calibration
 import { A4, Page, buildPdf } from "./pdf.ts";
 import { MAJOR_TICK, MINOR_TICK, tickScale } from "./layout.ts";
 
-/** The 100 mm test bars for checking (and correcting) the printer's scale. */
+/** The 100 mm test bars for the optional check (and correction) of the printer's scale. */
 export const TEST_BAR_MM = 100;
 const INK = 0;
 const GREY: [number, number, number] = [0.55, 0.57, 0.6];
@@ -63,7 +63,7 @@ function drawTestBars(page: Page, top: number): void {
     const length = mm % 10 === 0 ? 3 : mm % 5 === 0 ? 2.2 : 1.4;
     page.line(x0 + mm, top + 1.2, x0 + mm, top + 1.2 + length, 0.15, INK);
   }
-  page.text(A4.width / 2, top + 8.5, 3, `X: this bar must measure exactly ${TEST_BAR_MM} mm`, { align: "center" });
+  page.text(A4.width / 2, top + 8.5, 3, `X: ${TEST_BAR_MM} mm test bar (optional printer check)`, { align: "center" });
   // Vertical bar, along the left margin.
   const y0 = 50;
   const x = 14;
@@ -128,8 +128,9 @@ function drawRingPlate(page: Page, plate: PlateSpec, cx: number, cy: number): vo
 function instructions(plate: PlateSpec): string[] {
   const common = [
     "1. Print at 100 % (\"Actual size\"). Switch OFF \"Fit to page\" or \"Scale to fit\".",
-    `2. Check with a ruler: both black bars must measure ${TEST_BAR_MM} mm. If not, enter the measured`,
-    "    lengths in Micrometerio (Menu > Printer check). Matte paper works best.",
+    "    Matte paper works best.",
+    `2. Optional, for the most exact results: measure both black bars with a ruler (${TEST_BAR_MM} mm).`,
+    "    If they are off, enter the lengths in Micrometerio (Menu > Printer check).",
     "3. Keep the black-and-white squares (markers) clean, flat and uncovered.",
   ];
   if (plate.outline.kind === "ring") {

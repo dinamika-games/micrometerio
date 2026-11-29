@@ -334,7 +334,7 @@ export class App {
       rows.push(["Marker fit (reprojection)", `${a.rmsPixels.toFixed(2)} px`]);
       rows.push(["Edge sharpness", Number.isFinite(a.edgeWidth) ? `${a.edgeWidth.toFixed(1)} px` : "?"]);
       rows.push(["Steadiness", Number.isFinite(this.jitterMm) ? `${this.jitterMm.toFixed(2)} mm` : "still picture"]);
-      rows.push(["Printer check", printerCalibrated(this.settings) ? "done" : "not done"]);
+      rows.push(["Printer check (optional)", printerCalibrated(this.settings) ? "done" : "not done"]);
       rows.push(["Lens calibration", "not available yet"]);
       rows.push(["Picture", `${a.width} × ${a.height}`]);
       rows.push(["Time", `${(a.milliseconds.detect + a.milliseconds.pose + a.milliseconds.blobs).toFixed(0)} ms`]);

@@ -16,7 +16,7 @@ endobj
 << /Title (Micrometerio calibration plate macro-20) /Creator (Micrometerio scripts/generate-calibration-plates) >>
 endobj
 6 0 obj
-<< /Length 13400 >>
+<< /Length 13486 >>
 stream
 2.8346 0 0 -2.8346 0 841.8898 cm
 0.07 0.45 0.42 rg BT /F2 7 Tf 1 0 0 -1 20 20 Tm (MICROMETERIO) Tj ET
@@ -219,7 +219,7 @@ Q
 0 G 0.15 w [] 0 d 153 177.2 m 153 178.6 l S
 0 G 0.15 w [] 0 d 154 177.2 m 154 178.6 l S
 0 G 0.15 w [] 0 d 155 177.2 m 155 180.2 l S
-0 g BT /F1 3 Tf 1 0 0 -1 76.215 184.5 Tm (X: this bar must measure exactly 100 mm) Tj ET
+0 g BT /F1 3 Tf 1 0 0 -1 75.66 184.5 Tm (X: 100 mm test bar \(optional printer check\)) Tj ET
 0 g 14 50 1.2 100 re f
 0 G 0.15 w [] 0 d 15.2 50 m 18.2 50 l S
 0 G 0.15 w [] 0 d 15.2 51 m 16.6 51 l S
@@ -327,13 +327,14 @@ q 0 -1 1 0 12.2 100 cm
 Q
 0 g BT /F2 3.6 Tf 1 0 0 -1 20 198 Tm (How to print and use) Tj ET
 0 g BT /F1 3.1 Tf 1 0 0 -1 20 204 Tm (1. Print at 100 % \("Actual size"\). Switch OFF "Fit to page" or "Scale to fit".) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 208.6 Tm (2. Check with a ruler: both black bars must measure 100 mm. If not, enter the measured) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 213.2 Tm (    lengths in Micrometerio \(Menu > Printer check\). Matte paper works best.) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 217.8 Tm (3. Keep the black-and-white squares \(markers\) clean, flat and uncovered.) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 222.4 Tm (4. Glue the sheet onto card to keep it flat. Cut along the thin grey square.) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 227 Tm (5. Put the specimen in the white area. Hold the phone straight above it, so that) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 231.6 Tm (    all eight markers can be seen. Flat specimens are measured best: an object) Tj ET
-0 g BT /F1 3.1 Tf 1 0 0 -1 20 236.2 Tm (    that sticks up out of the paper looks a little bigger than it is.) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 208.6 Tm (    Matte paper works best.) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 213.2 Tm (2. Optional, for the most exact results: measure both black bars with a ruler \(100 mm\).) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 217.8 Tm (    If they are off, enter the lengths in Micrometerio \(Menu > Printer check\).) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 222.4 Tm (3. Keep the black-and-white squares \(markers\) clean, flat and uncovered.) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 227 Tm (4. Glue the sheet onto card to keep it flat. Cut along the thin grey square.) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 231.6 Tm (5. Put the specimen in the white area. Hold the phone straight above it, so that) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 236.2 Tm (    all eight markers can be seen. Flat specimens are measured best: an object) Tj ET
+0 g BT /F1 3.1 Tf 1 0 0 -1 20 240.8 Tm (    that sticks up out of the paper looks a little bigger than it is.) Tj ET
 0.55 0.57 0.6 rg BT /F1 2.6 Tf 1 0 0 -1 20 282 Tm (Micrometerio, part of Dinamika Games: github.com/dinamika-games/micrometerio) Tj ET
 0.55 0.57 0.6 rg BT /F1 2.6 Tf 1 0 0 -1 20 286 Tm (Generated from assets/calibration-plates/plates.json. Sizes are exact when printed at 100 %.) Tj ET
 endstream
@@ -350,9 +351,9 @@ xref
 0000000263 00000 n 
 0000000365 00000 n 
 0000000495 00000 n 
-0000013948 00000 n 
+0000014034 00000 n 
 trailer
 << /Size 8 /Root 1 0 R /Info 5 0 R >>
 startxref
-14127
+14213
 %%EOF

@@ -92,7 +92,7 @@
         <button class="menu-item" data-open="plates-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-print" /></svg>Print the plates</button>
         <button id="switch-camera" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-flip" /></svg>Switch camera</button>
         <button id="torch" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-torch" /></svg>Torch</button>
-        <button class="menu-item" data-open="printer-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg>Printer check</button>
+        <button class="menu-item" data-open="printer-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg>Printer check (optional)</button>
         <button class="menu-item" data-open="limits-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-info" /></svg>How exact is it?</button>
       </div>
       <p id="renderer-info" class="note"></p>
@@ -101,14 +101,14 @@
 
     <dialog id="plates-sheet" class="sheet">
       <h2>Print a plate</h2>
-      <p class="note">Print at <b>100 %</b> ("Actual size"), never "Fit to page". Then check the 100 mm bars with a ruler.</p>
+      <p class="note">Print at <b>100 %</b> ("Actual size"), never "Fit to page". That is all you need.</p>
       <div id="plates-list" class="plates-list"></div>
       <form method="dialog"><button class="big-button quiet">Close</button></form>
     </dialog>
 
     <dialog id="printer-sheet" class="sheet">
-      <h2>Printer check</h2>
-      <p class="note">Measure the two black bars on your printed sheet with a ruler. They should be 100 mm. Type what you measured: Micrometerio corrects for it.</p>
+      <h2>Printer check <small>(optional)</small></h2>
+      <p class="note">Not needed to start. Printers can print a little too big or too small, and no photo can tell. For the most exact results, measure the two black bars on your sheet with a ruler (they should be 100 mm) and type what you measured: Micrometerio corrects for it.</p>
       <label class="row">Across (X) <span><input id="printer-x" type="number" inputmode="decimal" min="90" max="110" step="0.1" /> mm</span></label>
       <label class="row">Down (Y) <span><input id="printer-y" type="number" inputmode="decimal" min="90" max="110" step="0.1" /> mm</span></label>
       <label class="row">Markers needed <span><input id="min-markers" type="number" min="1" max="8" step="1" /></span></label>
