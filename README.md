@@ -42,6 +42,7 @@ No backend, no account, no ads, no tracking: all image processing happens on the
 * **Perspective-correct metric grid** (10 mm … 10 µm, or automatic): exact under perspective, with major and minor lines, axis labels, origin, crosshair, scale bar, colour and opacity. Subdivisions the camera cannot resolve are hidden, whatever the digital zoom.
 * **Photo and flat view**: the camera picture, or the plate rectified to a top-down view.
 * **Distance measurement** by tapping or dragging two points, with a magnifying loupe under the finger. Points live on the plate, so in the live view a measurement stays on the paper as the phone moves.
+* **Photo ruler**: a separate mode (the *Ruler* button, or *Photo ruler* on the start screen) with a big shutter. Take a photo, and two markers, A and B, appear on it; drag them anywhere to measure any line in the photo, with a loupe under the finger and the length (and its "±") shown large. *New photo* goes back to the camera. The markers live in the photo, so they can go beyond the plate; the length needs the plate in the photo.
 * **Automatic objects**: on an even background (the paper, or skin in a ring's hole), every object is outlined and gets its **longest line** (maximum Feret diameter), its **width** at a right angle to it, and its **thinnest** caliper width where that differs, labelled "length × width".
 * **Quality light** (green, yellow, red) from the markers used and their spread, reprojection error, pixels per millimetre, viewing angle, edge sharpness and steadiness, with hints ("Come a little closer", "Hold still").
 * **Honest numbers**: every value has an estimated "±" and is rounded to it ([docs/accuracy.md](docs/accuracy.md)).
@@ -56,6 +57,7 @@ Later phases (camera calibration, area/angle/circle tools, the scientific notebo
 2. Put the specimen in the white area (or lay a ring flat on the skin with the spot in the hole).
 3. **Start the camera** and hold the phone straight above the plate, so that the markers can be seen. Wait for the green light.
 4. **Capture** for a sharp still; **Measure** to set points (drag for the loupe); **Grid** for spacing and colour; **Save** to keep the picture.
+   Or use the **Ruler**: press the shutter, then drag the markers A and B to the two ends of whatever you want to measure.
 
 No printer or camera at hand? Try the **Seeds** or **Skin spot** sample on the start screen, or open a photo.
 

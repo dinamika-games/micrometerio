@@ -5,15 +5,15 @@
 import { Camera } from "../camera/camera.ts";
 import { PLATES, plateById, plateSize, type PlateSpec } from "../calibration/plates.ts";
 import { PlaneMapping, applyMat3 } from "../geometry/homography.ts";
-import { platePoint, type PlatePoint } from "../geometry/types.ts";
+import { imagePoint, platePoint, type PlatePoint } from "../geometry/types.ts";
 import { GRID_SPACINGS, autoSpacing, majorSpacing, opticalLimit } from "../measurement/grid.ts";
 import { HINT_TEXT, assessQuality, type QualityAssessment } from "../measurement/quality.ts";
 import { distanceTool, type Measurement } from "../measurement/tools.ts";
 import { ENDPOINT_PIXELS, lengthUncertaintyMm, type UncertaintyContext } from "../measurement/uncertainty.ts";
 import { formatLength, formatSpacing } from "../measurement/units.ts";
 import { CanvasRenderer, drawPictureForExport, plateToScreen } from "../rendering/canvas-renderer.ts";
-import { PALETTE, burst, drawOverlay, stepSparkles, type LineLabel, type OverlayBlob, type OverlayScene, type Sparkle } from "../rendering/overlay.ts";
-import { fromScreen, type Loupe, type MarkerView, type PictureRenderer, type RenderScene, type SourceImage, type ViewMode, type ViewTransform, type Xy } from "../rendering/scene.ts";
+import { PALETTE, burst, drawOverlay, stepSparkles, type LineLabel, type OverlayBlob, type OverlayRuler, type OverlayScene, type Sparkle } from "../rendering/overlay.ts";
+import { fromScreen, toScreen, type Loupe, type MarkerView, type PictureRenderer, type RenderScene, type SourceImage, type ViewMode, type ViewTransform, type Xy } from "../rendering/scene.ts";
 import { WebGpuRenderer } from "../rendering/webgpu-renderer.ts";
 import { DEFAULT_SETTINGS, GRID_COLOURS, SettingsStore, printerCalibrated, printerScale, type Settings } from "../storage/settings.ts";
 import { LIVE_OPTIONS, STILL_OPTIONS, type Analysis, type BlobData } from "../workers/analyse.ts";
@@ -26,6 +26,8 @@ const PLATE_GRACE_S = 0.5;
 const HANDLE_RADIUS_CSS = 26;
 const LOUPE_RADIUS_CSS = 70;
 const LOUPE_MAGNIFICATION = 3;
+/** The ruler's markers are bigger than the measuring handles: they are made for fingers. */
+const RULER_HANDLE_RADIUS_CSS = 34;
 
 interface TrackedBlob {
   data: BlobData;
@@ -44,7 +46,14 @@ interface Pointer {
 type Drag =
   | { kind: "pan"; lastX: number; lastY: number }
   | { kind: "pinch"; distance: number; centre: Xy; zoom: number; anchor: Xy }
-  | { kind: "point"; measurement: Measurement; index: number; created: boolean; moved: boolean };
+  | { kind: "point"; measurement: Measurement; index: number; created: boolean; moved: boolean }
+  | { kind: "ruler"; index: number; grab: Xy };
+
+/** The photo ruler's length: in mm with the plate, otherwise unknown. */
+interface RulerReading {
+  readonly lengthMm: number | null;
+  readonly uncertaintyMm: number;
+}
 
 export class App {
   private readonly stage = $<HTMLElement>("stage");
@@ -95,6 +104,12 @@ export class App {
   private sparkles: Sparkle[] = [];
   private readonly pointers = new Map<number, Pointer>();
   private drag: Drag | null = null;
+
+  // The photo ruler: take a photo, then drag two markers. They live in the
+  // photo (image px), so they can go anywhere, even off the plate.
+  private ruler = false;
+  private rulerPoints: [Xy, Xy] | null = null;
+  private takingPhoto = false;
 
   private lastFrameTime = performance.now();
   private readonly start = performance.now();
@@ -155,7 +170,14 @@ export class App {
       input.value = "";
     });
     $("capture").addEventListener("click", () => void this.toggleCapture());
-    $("measure").addEventListener("click", () => this.setTool(this.tool === "distance" ? "none" : "distance"));
+    $("measure").addEventListener("click", () => {
+      if (this.ruler) this.setRuler(false);
+      this.setTool(this.tool === "distance" ? "none" : "distance");
+    });
+    $("ruler").addEventListener("click", () => this.setRuler(!this.ruler));
+    $("start-ruler").addEventListener("click", () => this.setRuler(true));
+    $("ruler-shutter").addEventListener("click", () => void this.rulerShutter());
+    $("ruler-retake").addEventListener("click", () => void this.rulerRetake());
     $("save").addEventListener("click", () => void this.exportPicture());
     $("view-image").addEventListener("click", () => this.setMode("image"));
     $("view-flat").addEventListener("click", () => this.setMode("flat"));
@@ -181,6 +203,103 @@ export class App {
     $("measure").classList.toggle("active", tool === "distance");
     this.stage.dataset.tool = tool;
     if (tool === "distance" && !this.mapping) this.showHint("Show the plate first, then measure", 2500);
+  }
+
+  private setRuler(on: boolean): void {
+    this.ruler = on;
+    this.rulerPoints = null;
+    if (on) {
+      this.setTool("none");
+      if (this.sourceKind === "still") this.placeRuler();
+      else if (this.sourceKind === "none") void this.startCamera();
+    }
+    $("ruler").classList.toggle("active", on);
+    this.stage.dataset.ruler = on ? "on" : "off";
+    this.updateRulerBar();
+  }
+
+  /** The shutter of the photo ruler: start the camera, or take the photo. */
+  private async rulerShutter(): Promise<void> {
+    if (this.takingPhoto) return;
+    if (!this.camera.active) {
+      await this.startCamera();
+      return;
+    }
+    if (this.sourceKind !== "camera") this.useCameraSource();
+    await this.toggleCapture();
+  }
+
+  private async rulerRetake(): Promise<void> {
+    this.rulerPoints = null;
+    if (this.camera.active) this.useCameraSource();
+    else await this.startCamera();
+    this.updateRulerBar();
+  }
+
+  /** Two markers on the new photo: across the plate if there is one, otherwise across the middle of the view. */
+  private placeRuler(): void {
+    if (!this.source) return;
+    let a: Xy;
+    let b: Xy;
+    if (this.mapping && this.plate) {
+      const area = this.plate.measurementArea;
+      const d = (area.kind === "square" ? area.half : area.radius) * 0.5;
+      const pa = this.mapping.toImage(platePoint(-d, 0));
+      const pb = this.mapping.toImage(platePoint(d, 0));
+      a = { x: pa.u, y: pa.v };
+      b = { x: pb.u, y: pb.v };
+    } else {
+      const v = this.view();
+      const centre = fromScreen(v, { x: this.width / 2, y: this.height / 2 });
+      const reach = Math.min(this.width, this.height) * 0.25 / v.scale;
+      a = { x: centre.x - reach, y: centre.y };
+      b = { x: centre.x + reach, y: centre.y };
+    }
+    this.rulerPoints = [this.clampToImage(a), this.clampToImage(b)];
+    this.updateRulerBar();
+    this.showHint("Drag A and B to the ends of what you measure", 3000);
+  }
+
+  private clampToImage(p: Xy): Xy {
+    const w = this.source?.width ?? 1;
+    const h = this.source?.height ?? 1;
+    return { x: Math.max(0, Math.min(w, p.x)), y: Math.max(0, Math.min(h, p.y)) };
+  }
+
+  private rulerReading(): RulerReading | null {
+    if (!this.rulerPoints) return null;
+    if (!this.mapping || !this.analysis) return { lengthMm: null, uncertaintyMm: NaN };
+    const [a, b] = this.rulerPoints.map((p) => this.mapping!.toPlate(imagePoint(p.x, p.y)));
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!Number.isFinite(length)) return { lengthMm: null, uncertaintyMm: NaN };
+    const mid = platePoint((a.x + b.x) / 2, (a.y + b.y) / 2);
+    return { lengthMm: length, uncertaintyMm: lengthUncertaintyMm(length, this.uncertaintyContext(mid), ENDPOINT_PIXELS.manual) };
+  }
+
+  private rulerText(): { text: string; sub: string; detail: string } | null {
+    const reading = this.rulerReading();
+    if (!reading) return null;
+    if (reading.lengthMm === null) return { text: "? mm", sub: "", detail: "No plate in this photo" };
+    const f = formatLength(reading.lengthMm, reading.uncertaintyMm);
+    return { text: f.text, sub: f.uncertainty ? f.uncertainty.replace(` ${f.unit}`, "") : "", detail: f.uncertainty || "Drag A and B" };
+  }
+
+  private updateRulerBar(): void {
+    const still = this.sourceKind === "still";
+    $("ruler-bar").hidden = !this.ruler;
+    $("ruler-shutter").hidden = still;
+    ($("ruler-shutter") as HTMLButtonElement).disabled = this.takingPhoto;
+    $("ruler-retake").hidden = !still;
+    $("ruler-readout").hidden = !still || !this.rulerPoints;
+  }
+
+  private updateRulerReadout(): void {
+    if (!this.ruler) return;
+    const t = this.rulerText();
+    const value = t?.text ?? "";
+    const detail = t?.detail ?? "";
+    if ($("ruler-value").textContent !== value) $("ruler-value").textContent = value;
+    if ($("ruler-detail").textContent !== detail) $("ruler-detail").textContent = detail;
   }
 
   private setMode(mode: ViewMode): void {
@@ -384,6 +503,8 @@ export class App {
     $("welcome").hidden = true;
     this.updateCaptureButton();
     this.resetAnalysis();
+    this.rulerPoints = null;
+    this.updateRulerBar();
   }
 
   private resetAnalysis(): void {
@@ -403,7 +524,10 @@ export class App {
     $("welcome").hidden = true;
     this.updateCaptureButton();
     this.resetView();
+    this.rulerPoints = null;
+    this.updateRulerBar();
     await this.analyseStill();
+    if (this.ruler && this.still === bitmap) this.placeRuler();
   }
 
   private async analyseStill(): Promise<void> {
@@ -458,9 +582,24 @@ export class App {
   private async toggleCapture(): Promise<void> {
     if (this.sourceKind === "camera" && !this.frozen) {
       this.frozen = true;
+      this.takingPhoto = true;
       this.updateCaptureButton();
+      this.updateRulerBar();
       this.showHint("Capturing…", 1200);
-      const { bitmap, highResolution } = await this.camera.takePhoto();
+      let photo: Awaited<ReturnType<Camera["takePhoto"]>>;
+      try {
+        photo = await this.camera.takePhoto();
+      } catch (error) {
+        console.error(error);
+        this.frozen = false;
+        this.showHint("The photo did not work. Try again.", 2500);
+        return;
+      } finally {
+        this.takingPhoto = false;
+        this.updateCaptureButton();
+        this.updateRulerBar();
+      }
+      const { bitmap, highResolution } = photo;
       // Measurements stay: they are in plate millimetres.
       await this.setStill(bitmap);
       this.frozen = true;
@@ -703,6 +842,25 @@ export class App {
     return { x: p.u * v.scale + v.offsetX, y: p.v * v.scale + v.offsetY };
   }
 
+  /** Image px -> device px for any scene (the live view or an export). */
+  private imageToScreen(scene: { mode: ViewMode; view: ViewTransform; mapping: PlaneMapping | null }, p: Xy): Xy | null {
+    if (scene.mode === "flat") {
+      if (!scene.mapping) return null;
+      const q = applyMat3(scene.mapping.imageToPlate, p.x, p.y);
+      return Number.isFinite(q.x) ? toScreen(scene.view, q) : null;
+    }
+    return toScreen(scene.view, p);
+  }
+
+  /** Device px -> image px. */
+  private deviceToImage(p: Xy): Xy | null {
+    const c = fromScreen(this.view(), p);
+    if (this.mode !== "flat") return c;
+    if (!this.mapping) return null;
+    const q = applyMat3(this.mapping.plateToImage, c.x, c.y);
+    return Number.isFinite(q.x) ? q : null;
+  }
+
   /** Device px -> plate mm (null without a plate). */
   private deviceToPlate(p: Xy): PlatePoint | null {
     if (!this.mapping) return null;
@@ -779,6 +937,22 @@ export class App {
     return best;
   }
 
+  private hitRuler(p: Xy): number | null {
+    if (!this.rulerPoints) return null;
+    const scene = { mode: this.mode, view: this.view(), mapping: this.mapping };
+    let best: number | null = null;
+    let bestDistance = RULER_HANDLE_RADIUS_CSS * this.dpr;
+    this.rulerPoints.forEach((q, i) => {
+      const s = this.imageToScreen(scene, q);
+      const d = s ? Math.hypot(s.x - p.x, s.y - p.y) : Infinity;
+      if (d < bestDistance) {
+        best = i;
+        bestDistance = d;
+      }
+    });
+    return best;
+  }
+
   private plateToDevice(p: Xy): Xy | null {
     return plateToScreen({ mode: this.mode, view: this.view(), mapping: this.mapping } as RenderScene, p);
   }
@@ -796,6 +970,16 @@ export class App {
       return;
     }
     if (this.pointers.size > 2) return;
+    if (this.ruler && this.rulerPoints) {
+      const hit = this.hitRuler(p);
+      if (hit !== null) {
+        // Keep the offset between the finger and the marker: grabbing it must not make it jump.
+        const s = this.imageToScreen({ mode: this.mode, view: this.view(), mapping: this.mapping }, this.rulerPoints[hit])!;
+        this.drag = { kind: "ruler", index: hit, grab: { x: s.x - p.x, y: s.y - p.y } };
+        this.updateLoupe(s);
+        return;
+      }
+    }
     if (this.tool === "distance" && this.mapping) {
       const hit = this.hitHandle(p);
       if (hit) {
@@ -848,6 +1032,11 @@ export class App {
       drag.lastX = p.x;
       drag.lastY = p.y;
       this.clampPan();
+    } else if (drag.kind === "ruler" && this.rulerPoints) {
+      const at = { x: p.x + drag.grab.x, y: p.y + drag.grab.y };
+      const q = this.deviceToImage(at);
+      if (q) this.rulerPoints[drag.index] = this.clampToImage(q);
+      this.updateLoupe(at);
     } else if (drag.kind === "point") {
       const at = this.deviceToPlate(p);
       if (at) drag.measurement.points[drag.index] = at;
@@ -923,6 +1112,7 @@ export class App {
     drawOverlay(this.overlay, this.overlayScene(scene));
     this.updateInfo(scene);
     $("clear-measurements").hidden = this.measurements.length === 0;
+    this.updateRulerReadout();
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -968,6 +1158,13 @@ export class App {
           label: m.points.length === 2 ? this.lineLabel(m.points[0], m.points[1], PALETTE.distance, "", t - (this.measurementAges.get(m.id) ?? t - 1), ENDPOINT_PIXELS.manual) : null,
         }))
       : [];
+    let ruler: OverlayRuler | null = null;
+    if (this.ruler && this.rulerPoints) {
+      const a = this.imageToScreen(scene, this.rulerPoints[0]);
+      const b = this.imageToScreen(scene, this.rulerPoints[1]);
+      const t = this.rulerText();
+      if (a && b && t) ruler = { a, b, active: this.drag?.kind === "ruler" ? this.drag.index : null, text: t.text, sub: t.sub };
+    }
     let crosshair: OverlayScene["crosshair"] = null;
     if (this.settings.crosshair) {
       const at = { x: this.width / 2, y: this.height / 2 };
@@ -989,8 +1186,9 @@ export class App {
       time: t,
       toScreen,
       plateValid: valid,
-      measurements,
-      blobs,
+      measurements: this.ruler ? [] : measurements,
+      blobs: this.ruler ? [] : blobs,
+      ruler,
       axisLabels: valid && this.settings.gridVisible && this.plate ? { major: scene.grid.major, extent: (this.plate.measurementArea.kind === "square" ? this.plate.measurementArea.half : this.plate.measurementArea.radius) * Math.max(s.x, s.y), colour: this.settings.gridColour } : null,
       scaleBar,
       crosshair,
@@ -1025,7 +1223,16 @@ export class App {
       blobs: this.blobs.map((b) => ({ x: b.data.centroid.x, y: b.data.centroid.y, length: b.data.length.length, width: b.data.width?.length ?? null })),
       measurements: this.measurements.filter((m) => m.points.length === 2).map((m) => Math.hypot(m.points[1].x - m.points[0].x, m.points[1].y - m.points[0].y)),
       rect: { left: rect.left, top: rect.top },
+      ruler: this.ruler ? { length: this.rulerReading()?.lengthMm ?? null, placed: this.rulerPoints !== null } : null,
     };
+  }
+
+  /** Page coordinates (CSS px) of the ruler's markers A and B. */
+  rulerHandles(): Xy[] {
+    if (!this.rulerPoints) return [];
+    const rect = this.overlayCanvas.getBoundingClientRect();
+    const scene = { mode: this.mode, view: this.view(), mapping: this.mapping };
+    return this.rulerPoints.map((p) => this.imageToScreen(scene, p)).filter((p): p is Xy => p !== null).map((p) => ({ x: rect.left + p.x / this.dpr, y: rect.top + p.y / this.dpr }));
   }
 
   /** Page coordinates (CSS px) of a plate point. */
@@ -1099,6 +1306,7 @@ export class App {
       toScreen: (p) => plateToScreen(scene, p),
       measurements: base.measurements.map((m) => ({ ...m, selected: false, label: m.label ? { ...m.label, age: 10 } : null })),
       blobs: base.blobs.map((b) => ({ ...b, age: 10, lines: b.lines.map((l) => ({ ...l, age: 10 })) })),
+      ruler: base.ruler ? { ...base.ruler, active: null } : null,
       crosshair: null,
       loupe: null,
       sparkles: [],
@@ -1115,9 +1323,14 @@ export class App {
     const stamp = `${date.toISOString().slice(0, 10)} ${date.toTimeString().slice(0, 5)}`;
     const quality = this.mapping ? { green: "good", yellow: "careful", red: "poor" }[this.quality.level] : "no plate";
     const plate = this.plate && this.mapping ? this.plate.id : "no plate";
-    const values = this.measurements
-      .filter((m) => m.points.length === 2)
-      .map((m) => formatLength(Math.hypot(m.points[1].x - m.points[0].x, m.points[1].y - m.points[0].y)).text);
+    const reading = this.ruler ? this.rulerReading() : null;
+    const values = this.ruler
+      ? reading?.lengthMm != null
+        ? [`ruler ${formatLength(reading.lengthMm, reading.uncertaintyMm).text}`]
+        : []
+      : this.measurements
+          .filter((m) => m.points.length === 2)
+          .map((m) => formatLength(Math.hypot(m.points[1].x - m.points[0].x, m.points[1].y - m.points[0].y)).text);
     ctx.fillText(`MICROMETERIO · ${stamp} · plate ${plate} · quality ${quality} · grid ${formatSpacing(scene.grid.minor)}${values.length ? " · " + values.join(", ") : ""}`, 12 * unit, height + footer / 2);
     grabbed?.close();
 

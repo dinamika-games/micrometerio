@@ -33,12 +33,18 @@
         <button id="clear-measurements" class="floating clear" type="button" hidden aria-label="Remove measurements">
           <svg viewBox="0 0 24 24"><use href="#i-trash" /></svg>
         </button>
+        <div id="ruler-bar" class="ruler-bar" hidden>
+          <button id="ruler-shutter" class="shutter" type="button" aria-label="Take the photo"><span></span></button>
+          <div id="ruler-readout" class="ruler-readout" hidden aria-live="polite"><b id="ruler-value"></b><small id="ruler-detail"></small></div>
+          <button id="ruler-retake" class="pill-button" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg>New photo</button>
+        </div>
         <section id="welcome" class="welcome">
           <div class="welcome-card">
             <svg class="welcome-art" viewBox="0 0 240 150" aria-hidden="true"><use href="#art-lab" /></svg>
             <h1>Discover the tiny world around you</h1>
             <p>Put a leaf, a seed or a grain of sand on a printed plate and measure it to a tenth of a millimetre.</p>
             <button id="start-camera" class="big-button primary" type="button"><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg>Start the camera</button>
+            <button id="start-ruler" class="big-button ruler" type="button"><svg viewBox="0 0 24 24"><use href="#i-photo-ruler" /></svg>Photo ruler: snap and measure</button>
             <div class="welcome-row">
               <button class="big-button sample" data-sample="sample-standard-80" type="button"><svg viewBox="0 0 24 24"><use href="#i-seed" /></svg>Seeds sample</button>
               <button class="big-button sample" data-sample="sample-ring-30" type="button"><svg viewBox="0 0 24 24"><use href="#i-ring" /></svg>Skin spot sample</button>
@@ -64,6 +70,7 @@
 
       <nav class="toolbar">
         <button id="capture" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-capture" /></svg><span>Capture</span></button>
+        <button id="ruler" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-photo-ruler" /></svg><span>Ruler</span></button>
         <button id="measure" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg><span>Measure</span></button>
         <button id="grid" class="tool" type="button" data-open="grid-sheet"><svg viewBox="0 0 24 24"><use href="#i-grid" /></svg><span>Grid</span></button>
         <button id="save" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-save" /></svg><span>Save</span></button>
@@ -142,6 +149,7 @@
       <symbol id="i-capture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" fill="currentColor"/></symbol>
       <symbol id="i-live" viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
       <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 8v3M9 8v4M12 8v3M15 8v4M18 8v3" stroke="currentColor" stroke-width="1.8"/></symbol>
+      <symbol id="i-photo-ruler" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 15.5l9-7" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2 1.6"/><circle cx="7" cy="16" r="2.3" fill="currentColor"/><circle cx="17" cy="8" r="2.3" fill="currentColor"/></symbol>
       <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
       <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v10m-4-4 4 4 4-4M5 16v3h14v-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>

@@ -51,6 +51,19 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .stage[data-tool="distance"] .overlay { cursor: crosshair; }
 .hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: min(92%, 420px); padding: 10px 16px; border-radius: 16px; background: rgba(255,250,235,0.95); color: var(--ink); font-weight: 800; box-shadow: 0 4px 0 rgba(0,0,0,0.35); text-align: center; animation: pop .35s cubic-bezier(.2,1.6,.4,1); pointer-events: none; }
 @keyframes pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+/* Photo ruler: the shutter, the length and "New photo" along the bottom of the picture. */
+.ruler-bar { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 12px; pointer-events: none; }
+.ruler-bar[hidden], .ruler-bar [hidden] { display: none; }
+.ruler-bar > * { pointer-events: auto; }
+.shutter { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: rgba(255,255,255,0.15); padding: 6px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.45); }
+.shutter span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--berry); transition: transform .1s; }
+.shutter:active span { transform: scale(.85); }
+.shutter:disabled { opacity: .5; }
+.ruler-readout { display: grid; justify-items: center; padding: 8px 18px; border-radius: 18px; border: 3px solid var(--berry); background: rgba(18,24,28,0.88); color: #fff; box-shadow: 0 4px 0 rgba(0,0,0,0.4); min-width: 9em; }
+.ruler-readout b { font-size: 1.6rem; font-weight: 900; line-height: 1.1; }
+.ruler-readout small { white-space: nowrap; font-weight: 700; opacity: .75; font-size: .8rem; text-align: center; }
+.pill-button { white-space: nowrap; display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 8px 14px; border-radius: 999px; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); font-weight: 900; box-shadow: 0 4px 0 var(--ink); cursor: pointer; }
+.stage[data-ruler="on"] .floating.clear { display: none; }
 .floating { position: absolute; right: 12px; bottom: 12px; width: 52px; height: 52px; border-radius: 50%; border: 3px solid var(--ink); background: var(--paper); color: var(--ink); display: grid; place-items: center; box-shadow: 0 4px 0 var(--ink); cursor: pointer; }
 
 /* Welcome */
@@ -69,6 +82,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .big-button.primary { background: var(--teal); color: #fff; }
 .big-button.sample { background: #fff4d6; }
 .big-button.quiet { background: var(--paper-2); }
+.big-button.ruler { background: var(--berry); color: #fff; }
 
 /* Info bar */
 .infobar { grid-area: info; display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #14302f; color: #d7f5ee; overflow-x: auto; scrollbar-width: none; }
@@ -80,14 +94,16 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .segmented button:disabled { opacity: .4; }
 
 /* Toolbar */
-.toolbar { grid-area: tools; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px; background: var(--paper);
+.toolbar { grid-area: tools; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 10px; background: var(--paper);
   background-image: radial-gradient(circle at 1px 1px, rgba(29,42,46,0.12) 1.2px, transparent 1.4px); background-size: 16px 16px; }
 .tool { display: grid; justify-items: center; gap: 2px; min-height: 64px; border-radius: var(--radius); border: 3px solid var(--ink); background: #fffdf6; color: var(--ink); font-weight: 900; box-shadow: 0 4px 0 var(--ink); cursor: pointer; padding: 6px 2px; transition: transform .08s, box-shadow .08s, background .2s; }
 .tool svg { width: 28px; height: 28px; }
+.tool span { font-size: clamp(.72rem, 3.3vw, 1rem); white-space: nowrap; }
 .tool:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .tool.active { background: var(--sun); }
 .tool:disabled { opacity: .45; }
 #capture.frozen { background: var(--mint); }
+#ruler.active { background: var(--berry); color: #fff; }
 
 @media (orientation: landscape) and (max-height: 560px) {
   .app { grid-template-columns: 1fr auto; grid-template-rows: auto 1fr auto; grid-template-areas: "top tools" "stage tools" "info tools"; }

@@ -9,6 +9,7 @@ interface State {
   renderer: string;
   blobs: { x: number; y: number; length: number; width: number | null }[];
   measurements: number[];
+  ruler: { length: number | null; placed: boolean } | null;
 }
 
 const state = (page: Page) => page.evaluate(() => (window as unknown as { micrometerio: { testState(): State } }).micrometerio.testState());
@@ -42,6 +43,52 @@ test("measures a distance by dragging between two points", async ({ page }) => {
   const [length] = (await state(page)).measurements;
   // 30 mm, up to how precisely a CSS pixel can be hit.
   expect(Math.abs(length - 30)).toBeLessThan(0.3);
+});
+
+const rulerHandles = (page: Page) => page.evaluate(() => (window as unknown as { micrometerio: { rulerHandles(): { x: number; y: number }[] } }).micrometerio.rulerHandles());
+
+async function dragTo(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 3 });
+  await page.mouse.up();
+}
+
+test("the photo ruler: two markers dragged anywhere on a photo", async ({ page }) => {
+  // Two drags under a software GPU are slow.
+  test.setTimeout(120_000);
+  await page.goto("./?sample=sample-standard-80");
+  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+  await page.click("#ruler");
+  await expect.poll(async () => (await state(page)).ruler?.placed).toBe(true);
+  await expect(page.locator("#ruler-readout")).toBeVisible();
+  await expect(page.locator("#ruler-value")).toContainText("mm");
+  // Move A, then B (grabbed a little off centre: the marker keeps that offset).
+  const [a, b] = await rulerHandles(page);
+  const targetA = (await pagePoint(page, -15, 10))!;
+  await dragTo(page, { x: a.x + 6, y: a.y + 4 }, { x: targetA.x + 6, y: targetA.y + 4 });
+  const targetB = (await pagePoint(page, 15, 10))!;
+  await dragTo(page, b, targetB);
+  const length = (await state(page)).ruler!.length!;
+  expect(Math.abs(length - 30)).toBeLessThan(0.3);
+  // The automatic objects and the other tools stay out of the way.
+  await page.click("#ruler");
+  expect((await state(page)).ruler).toBeNull();
+});
+
+test("the photo ruler takes a photo with the camera", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("./");
+  await page.click("#start-ruler");
+  await expect(page.locator("#ruler-shutter")).toBeVisible();
+  await expect.poll(async () => (await state(page)).plate, { timeout: 45_000 }).toBe("standard-80");
+  await page.click("#ruler-shutter");
+  await expect(page.locator("#ruler-retake")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(async () => (await state(page)).ruler?.length ?? null, { timeout: 20_000 }).not.toBeNull();
+  await page.click("#ruler-retake");
+  await expect(page.locator("#ruler-shutter")).toBeVisible();
+  expect((await state(page)).ruler?.placed).toBe(false);
 });
 
 test("the skin spot sample: the ring plate and the spot", async ({ page }) => {
