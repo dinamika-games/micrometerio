@@ -1,0 +1,33 @@
+{
+  "name": "micrometerio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Discover the tiny world around you: an optical micrometer for children.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "node scripts/make-fake-camera.ts && playwright test",
+    "plates": "node scripts/generate-calibration-plates/main.ts",
+    "samples": "node scripts/generate-sample-images/main.ts",
+    "icons": "node scripts/generate-icons.ts",
+    "experiments": "vitest run --config experiments/vitest.config.ts",
+    "verify:opencv": "python3 scripts/verify-opencv.py",
+    "screenshots": "node scripts/screenshots.ts",
+    "fake-camera": "node scripts/make-fake-camera.ts"
+  },
+  "dependencies": {
+    "js-aruco2": "2.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "@types/node": "26.6.7",
+    "@webgpu/types": "^0.1.60",
+    "jpeg-js": "0.4.4",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

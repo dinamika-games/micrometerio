@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#14302f" />
+    <meta name="description" content="Discover the tiny world around you: a playful optical micrometer for children. Works offline, no account, photos stay on your device." />
+    <title>Micrometerio</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-logo" /></svg>
+          <span class="brand-name">MICROMETERIO</span>
+        </div>
+        <button id="quality" class="quality" data-level="red" type="button" aria-label="Measurement quality">
+          <span class="quality-dot"></span><span class="quality-text">No plate</span>
+        </button>
+        <button id="menu-button" class="icon-button" type="button" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu" /></svg></button>
+      </header>
+
+      <main id="stage" class="stage">
+        <canvas id="picture" class="layer"></canvas>
+        <canvas id="overlay" class="layer overlay"></canvas>
+        <video id="video" playsinline muted hidden></video>
+        <div id="hint" class="hint" hidden></div>
+        <button id="clear-measurements" class="floating clear" type="button" hidden aria-label="Remove measurements">
+          <svg viewBox="0 0 24 24"><use href="#i-trash" /></svg>
+        </button>
+        <section id="welcome" class="welcome">
+          <div class="welcome-card">
+            <svg class="welcome-art" viewBox="0 0 240 150" aria-hidden="true"><use href="#art-lab" /></svg>
+            <h1>Discover the tiny world around you</h1>
+            <p>Put a leaf, a seed or a grain of sand on a printed plate and measure it to a tenth of a millimetre.</p>
+            <button id="start-camera" class="big-button primary" type="button"><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg>Start the camera</button>
+            <div class="welcome-row">
+              <button class="big-button sample" data-sample="sample-standard-80" type="button"><svg viewBox="0 0 24 24"><use href="#i-seed" /></svg>Seeds sample</button>
+              <button class="big-button sample" data-sample="sample-ring-30" type="button"><svg viewBox="0 0 24 24"><use href="#i-ring" /></svg>Skin spot sample</button>
+            </div>
+            <div class="welcome-row">
+              <label class="big-button quiet" for="file-input"><svg viewBox="0 0 24 24"><use href="#i-image" /></svg>Open a photo</label>
+              <button class="big-button quiet" data-open="plates-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-print" /></svg>Print plates</button>
+            </div>
+            <p class="privacy">No account, no ads. Pictures never leave your device.</p>
+          </div>
+        </section>
+      </main>
+
+      <div class="infobar">
+        <span id="info-grid" class="chip">Grid: auto</span>
+        <span id="info-zoom" class="chip" title="Digital zoom: makes things bigger, not sharper">Zoom: 1×</span>
+        <span id="info-plate" class="chip plate-chip">No plate</span>
+        <div class="segmented" role="group" aria-label="View">
+          <button id="view-image" class="active" type="button">Photo</button>
+          <button id="view-flat" type="button">Flat</button>
+        </div>
+      </div>
+
+      <nav class="toolbar">
+        <button id="capture" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-capture" /></svg><span>Capture</span></button>
+        <button id="measure" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg><span>Measure</span></button>
+        <button id="grid" class="tool" type="button" data-open="grid-sheet"><svg viewBox="0 0 24 24"><use href="#i-grid" /></svg><span>Grid</span></button>
+        <button id="save" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-save" /></svg><span>Save</span></button>
+      </nav>
+      <input id="file-input" type="file" accept="image/*" hidden />
+    </div>
+
+    <dialog id="grid-sheet" class="sheet">
+      <h2>Grid</h2>
+      <div id="grid-spacings" class="chips"></div>
+      <p id="grid-note" class="note"></p>
+      <label class="row">Lines <input id="grid-opacity" type="range" min="0.15" max="1" step="0.05" /></label>
+      <div class="row">Colour <div id="grid-colours" class="swatches"></div></div>
+      <label class="row switch"><input id="grid-visible" type="checkbox" /> Show the grid</label>
+      <label class="row switch"><input id="crosshair" type="checkbox" /> Crosshair</label>
+      <label class="row switch"><input id="auto-measure" type="checkbox" /> Measure objects automatically</label>
+      <form method="dialog"><button class="big-button primary">Done</button></form>
+    </dialog>
+
+    <dialog id="menu-sheet" class="sheet">
+      <h2>Menu</h2>
+      <div class="menu-list">
+        <label class="menu-item" for="file-input"><svg viewBox="0 0 24 24"><use href="#i-image" /></svg>Open a photo</label>
+        <button class="menu-item sample" data-sample="sample-standard-80" type="button"><svg viewBox="0 0 24 24"><use href="#i-seed" /></svg>Seeds sample</button>
+        <button class="menu-item sample" data-sample="sample-ring-30" type="button"><svg viewBox="0 0 24 24"><use href="#i-ring" /></svg>Skin spot sample</button>
+        <button class="menu-item" data-open="plates-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-print" /></svg>Print the plates</button>
+        <button id="switch-camera" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-flip" /></svg>Switch camera</button>
+        <button id="torch" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-torch" /></svg>Torch</button>
+        <button class="menu-item" data-open="printer-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg>Printer check</button>
+        <button class="menu-item" data-open="limits-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-info" /></svg>How exact is it?</button>
+      </div>
+      <p id="renderer-info" class="note"></p>
+      <form method="dialog"><button class="big-button quiet">Close</button></form>
+    </dialog>
+
+    <dialog id="plates-sheet" class="sheet">
+      <h2>Print a plate</h2>
+      <p class="note">Print at <b>100 %</b> ("Actual size"), never "Fit to page". Then check the 100 mm bars with a ruler.</p>
+      <div id="plates-list" class="plates-list"></div>
+      <form method="dialog"><button class="big-button quiet">Close</button></form>
+    </dialog>
+
+    <dialog id="printer-sheet" class="sheet">
+      <h2>Printer check</h2>
+      <p class="note">Measure the two black bars on your printed sheet with a ruler. They should be 100 mm. Type what you measured: Micrometerio corrects for it.</p>
+      <label class="row">Across (X) <span><input id="printer-x" type="number" inputmode="decimal" min="90" max="110" step="0.1" /> mm</span></label>
+      <label class="row">Down (Y) <span><input id="printer-y" type="number" inputmode="decimal" min="90" max="110" step="0.1" /> mm</span></label>
+      <label class="row">Markers needed <span><input id="min-markers" type="number" min="1" max="8" step="1" /></span></label>
+      <form method="dialog" class="row-buttons"><button id="printer-reset" class="big-button quiet" value="reset">Reset</button><button class="big-button primary" value="ok">Save</button></form>
+    </dialog>
+
+    <dialog id="limits-sheet" class="sheet">
+      <h2>How exact is it?</h2>
+      <ul class="limits">
+        <li><b>The ± number</b> is an estimate of how far off a value might be, not a promise.</li>
+        <li><b>Flat things measure best.</b> Things sticking up look bigger: 5 mm high with the phone 10 cm away looks about 5 % bigger.</li>
+        <li><b>Zooming in</b> on the screen makes things bigger, but does not show more detail than the camera saw.</li>
+        <li><b>Print at 100 %</b> and check the bars. Keep the paper flat.</li>
+        <li><b>Hold still</b>, in good light, straight above the plate.</li>
+        <li><b>Skin spots:</b> Micrometerio is a toy for exploring, not a medical device. If a spot changes, grows, itches or bleeds, show it to a doctor.</li>
+      </ul>
+      <p class="note">Targets (not guaranteed): handheld phone 0.2–0.5 mm; see docs/accuracy.md.</p>
+      <form method="dialog"><button class="big-button quiet">Close</button></form>
+    </dialog>
+
+    <dialog id="quality-sheet" class="sheet">
+      <h2>Measurement quality</h2>
+      <dl id="quality-details" class="details"></dl>
+      <form method="dialog"><button class="big-button quiet">Close</button></form>
+    </dialog>
+
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none">
+      <symbol id="i-logo" viewBox="0 0 48 48"><circle cx="20" cy="20" r="13" fill="#e9fff8" stroke="currentColor" stroke-width="4"/><path d="M29.5 29.5 L42 42" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M13 20h14M16 16v8M20 17v6M24 16v8" stroke="#0f766e" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="i-capture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" fill="currentColor"/></symbol>
+      <symbol id="i-live" viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 8v3M9 8v4M12 8v3M15 8v4M18 8v3" stroke="currentColor" stroke-width="1.8"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v10m-4-4 4 4 4-4M5 16v3h14v-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 16l5-5 4 4 3-3 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="9" r="1.6" fill="currentColor"/></symbol>
+      <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-seed" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="5" ry="8" transform="rotate(30 12 12)" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 16c2-3 4-6 6-8" stroke="currentColor" stroke-width="1.6" fill="none"/></symbol>
+      <symbol id="i-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12.5" cy="11.5" r="1.6" fill="currentColor"/></symbol>
+      <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-torch" viewBox="0 0 24 24"><path d="M8 3h8l-1 6H9zM9 9h6v11a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1zM12 13v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+      <symbol id="art-lab" viewBox="0 0 240 150">
+        <rect x="10" y="98" width="220" height="40" rx="10" fill="#e9dcc0"/>
+        <rect x="58" y="62" width="74" height="56" rx="4" fill="#fffdf6" stroke="#1d2a2e" stroke-width="2.5" transform="rotate(-6 95 90)"/>
+        <g transform="rotate(-6 95 90)" fill="#1d2a2e"><rect x="62" y="66" width="12" height="12"/><rect x="116" y="66" width="12" height="12"/><rect x="62" y="102" width="12" height="12"/><rect x="116" y="102" width="12" height="12"/></g>
+        <path d="M84 96c6-16 22-20 30-16-4 12-18 20-30 16z" fill="#7cc47a" stroke="#2f6b3c" stroke-width="2"/>
+        <path d="M86 95c8-6 16-10 26-14" stroke="#2f6b3c" stroke-width="1.5" fill="none"/>
+        <ellipse cx="160" cy="112" rx="7" ry="4.5" fill="#b0743a" stroke="#6b4320" stroke-width="1.5" transform="rotate(-20 160 112)"/>
+        <ellipse cx="176" cy="118" rx="5" ry="3.5" fill="#d9a441" stroke="#8a6421" stroke-width="1.5"/>
+        <circle cx="166" cy="58" r="30" fill="#dff7f1" fill-opacity="0.75" stroke="#1d2a2e" stroke-width="5"/>
+        <path d="M187 80l22 24" stroke="#1d2a2e" stroke-width="10" stroke-linecap="round"/>
+        <path d="M150 48a18 18 0 0 1 16-10" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/>
+        <path d="M150 64h32M154 60v8M160 61v6M166 60v8M172 61v6M178 60v8" stroke="#0f766e" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="36" cy="40" r="3" fill="#ffd23f"/><circle cx="210" cy="30" r="2.5" fill="#ff5caa"/><circle cx="214" cy="60" r="2" fill="#2ec4b6"/><circle cx="30" cy="72" r="2" fill="#ff9f1c"/>
+      </symbol>
+    </svg>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
