@@ -27,19 +27,6 @@ export interface OverlayMeasurement {
   readonly label: LineLabel | null;
 }
 
-/** The photo ruler: two markers the user drags anywhere on the photo. */
-export interface OverlayRuler {
-  /** The two markers, device px. */
-  readonly a: Xy;
-  readonly b: Xy;
-  /** The marker being dragged (0 or 1), if any. */
-  readonly active: number | null;
-  /** "23.4 mm", or a short note when there is no length. */
-  readonly text: string;
-  /** "± 0.2" or "". */
-  readonly sub: string;
-}
-
 export interface OverlayBlob {
   readonly hull: readonly Xy[];
   readonly lines: readonly LineLabel[];
@@ -58,7 +45,6 @@ export interface OverlayScene {
   readonly plateValid: boolean;
   readonly measurements: readonly OverlayMeasurement[];
   readonly blobs: readonly OverlayBlob[];
-  readonly ruler: OverlayRuler | null;
   readonly axisLabels: { readonly major: number; readonly extent: number; readonly colour: readonly [number, number, number] } | null;
   /** Device px per mm at the centre of the view. */
   readonly scaleBar: number | null;
@@ -80,7 +66,6 @@ export interface Sparkle {
 
 export const PALETTE = {
   distance: "#ffd23f",
-  ruler: "#ff5caa",
   long: "#ff9f1c",
   wide: "#2ec4b6",
   thin: "#b388ff",
@@ -330,80 +315,6 @@ function drawMeasurementsAndBlobs(ctx: Ctx, scene: OverlayScene): void {
   pills = [];
 }
 
-/** A ruler marker: a ring with a see-through centre and a crosshair, so the exact point stays visible; a letter beside it. */
-function rulerMarker(ctx: Ctx, p: Xy, letter: string, unit: number, active: boolean, time: number): void {
-  const r = (active ? 17 : 14) * unit + (active ? 1.5 * Math.sin(time * 7) * unit : 0);
-  ctx.save();
-  ctx.lineWidth = 6 * unit;
-  ctx.strokeStyle = "rgba(0,0,0,0.45)";
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.lineWidth = 3 * unit;
-  ctx.strokeStyle = PALETTE.ruler;
-  ctx.stroke();
-  ctx.lineWidth = 1.4 * unit;
-  ctx.strokeStyle = "#fff";
-  ctx.beginPath();
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    ctx.moveTo(p.x + dx * 3 * unit, p.y + dy * 3 * unit);
-    ctx.lineTo(p.x + dx * (r - 2 * unit), p.y + dy * (r - 2 * unit));
-  }
-  ctx.stroke();
-  // The letter on a small disc, up and to the right of the ring.
-  const t = { x: p.x + r * 0.95, y: p.y - r * 0.95 };
-  ctx.beginPath();
-  ctx.arc(t.x, t.y, 8.5 * unit, 0, Math.PI * 2);
-  ctx.fillStyle = PALETTE.ruler;
-  ctx.fill();
-  ctx.lineWidth = 1.5 * unit;
-  ctx.strokeStyle = "#fff";
-  ctx.stroke();
-  ctx.fillStyle = "#fff";
-  ctx.font = `900 ${11 * unit}px "Nunito", system-ui, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(letter, t.x, t.y + 0.5 * unit);
-  ctx.restore();
-}
-
-function rulerLine(ctx: Ctx, a: Xy, b: Xy, unit: number): void {
-  ctx.save();
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(0,0,0,0.5)";
-  ctx.lineWidth = 5 * unit;
-  ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
-  ctx.lineTo(b.x, b.y);
-  ctx.stroke();
-  ctx.strokeStyle = PALETTE.ruler;
-  ctx.lineWidth = 2.4 * unit;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawRuler(ctx: Ctx, scene: OverlayScene, ruler: OverlayRuler): void {
-  const u = scene.unit;
-  rulerLine(ctx, ruler.a, ruler.b, u);
-  rulerMarker(ctx, ruler.a, "A", u, ruler.active === 0, scene.time);
-  rulerMarker(ctx, ruler.b, "B", u, ruler.active === 1, scene.time);
-  // The length beside the middle of the line, on whichever side has room.
-  const mx = (ruler.a.x + ruler.b.x) / 2;
-  const my = (ruler.a.y + ruler.b.y) / 2;
-  const len = Math.hypot(ruler.b.x - ruler.a.x, ruler.b.y - ruler.a.y) || 1;
-  const nx = -(ruler.b.y - ruler.a.y) / len;
-  const ny = (ruler.b.x - ruler.a.x) / len;
-  // Keep the label off the markers (and their letters).
-  for (const p of [ruler.a, ruler.b]) placed.push({ x: p.x - 20 * u, y: p.y - 34 * u, w: 54 * u, h: 54 * u });
-  const candidates: Xy[] = [];
-  for (const off of [30, -30, 52, -52, 80, -80]) {
-    for (const along of [0, 0.25, -0.25]) candidates.push({ x: mx + nx * off * u + (ruler.b.x - ruler.a.x) * along, y: my + ny * off * u + (ruler.b.y - ruler.a.y) * along });
-  }
-  placeLabel(ctx, scene, candidates, null, ruler.text, ruler.sub, PALETTE.ruler, 1);
-  for (const draw of pills) draw();
-  pills = [];
-}
-
 export function drawOverlay(ctx: Ctx, scene: OverlayScene): void {
   const u = scene.unit;
   placed = [];
@@ -449,7 +360,6 @@ export function drawOverlay(ctx: Ctx, scene: OverlayScene): void {
   }
 
   drawMeasurementsAndBlobs(ctx, scene);
-  if (scene.ruler) drawRuler(ctx, scene, scene.ruler);
 
   // Inside the loupe: the measurements magnified as well.
   if (scene.loupe) {
@@ -473,33 +383,6 @@ export function drawOverlay(ctx: Ctx, scene: OverlayScene): void {
         ctx.stroke();
       }
       for (const p of pts) if (p) handle(ctx, p, u, PALETTE.distance, false, scene.time);
-    }
-    if (scene.ruler) {
-      const r = scene.ruler;
-      const zoom = (p: Xy) => ({ x: l.centre.x + (p.x - l.source.x) * l.magnification, y: l.centre.y + (p.y - l.source.y) * l.magnification });
-      const a = zoom(r.a);
-      const b = zoom(r.b);
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.strokeStyle = PALETTE.ruler;
-      ctx.lineWidth = 1.6 * u;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      // Fine crosshairs: the magnified marker would hide what it points at.
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 1.2 * u;
-      for (const p of [a, b]) {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 10 * u, 0, Math.PI * 2);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          ctx.moveTo(p.x + dx * 3 * u, p.y + dy * 3 * u);
-          ctx.lineTo(p.x + dx * 16 * u, p.y + dy * 16 * u);
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
     }
     ctx.restore();
   }

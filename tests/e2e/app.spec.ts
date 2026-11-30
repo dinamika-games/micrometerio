@@ -4,12 +4,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
 interface State {
+  mode: "welcome" | "record" | "measure";
   plate: string | null;
   quality: string;
   renderer: string;
+  recording: { good: number; target: number; analysed: number } | null;
+  combining: boolean;
+  combined: number;
   blobs: { x: number; y: number; length: number; width: number | null }[];
   measurements: number[];
-  ruler: { length: number | null; placed: boolean } | null;
 }
 
 const state = (page: Page) => page.evaluate(() => (window as unknown as { micrometerio: { testState(): State } }).micrometerio.testState());
@@ -26,13 +29,14 @@ test("the seeds sample is measured automatically", async ({ page }) => {
   const pumpkin = s.blobs.find((b) => Math.hypot(b.x + 9.5, b.y - 9.5) < 1)!;
   expect(pumpkin.length).toBeCloseTo(12, 0);
   expect(pumpkin.width!).toBeCloseTo(7, 0);
-  await expect(page.locator("#info-grid")).toContainText("Grid:");
+  // Measure mode: only its buttons.
+  await expect(page.locator("#save")).toBeVisible();
+  await expect(page.locator("#record")).toBeHidden();
 });
 
-test("measures a distance by dragging between two points", async ({ page }) => {
+test("measures a distance by dragging a ruler between two points", async ({ page }) => {
   await page.goto("./?sample=sample-standard-80");
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
-  await page.click("#measure");
   const a = (await pagePoint(page, -15, -15))!;
   const b = (await pagePoint(page, 15, -15))!;
   await page.mouse.move(a.x, a.y);
@@ -45,71 +49,53 @@ test("measures a distance by dragging between two points", async ({ page }) => {
   expect(Math.abs(length - 30)).toBeLessThan(0.3);
 });
 
-const rulerHandles = (page: Page) => page.evaluate(() => (window as unknown as { micrometerio: { rulerHandles(): { x: number; y: number }[] } }).micrometerio.rulerHandles());
-
-async function dragTo(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 3 });
-  await page.mouse.move(to.x, to.y, { steps: 3 });
-  await page.mouse.up();
-}
-
-test("the photo ruler: two markers dragged anywhere on a photo", async ({ page }) => {
-  // Two drags under a software GPU are slow.
-  test.setTimeout(120_000);
-  await page.goto("./?sample=sample-standard-80");
-  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
-  await page.click("#ruler");
-  await expect.poll(async () => (await state(page)).ruler?.placed).toBe(true);
-  await expect(page.locator("#ruler-readout")).toBeVisible();
-  await expect(page.locator("#ruler-value")).toContainText("mm");
-  // Move A, then B (grabbed a little off centre: the marker keeps that offset).
-  const [a, b] = await rulerHandles(page);
-  const targetA = (await pagePoint(page, -15, 10))!;
-  await dragTo(page, { x: a.x + 6, y: a.y + 4 }, { x: targetA.x + 6, y: targetA.y + 4 });
-  const targetB = (await pagePoint(page, 15, 10))!;
-  await dragTo(page, b, targetB);
-  const length = (await state(page)).ruler!.length!;
-  expect(Math.abs(length - 30)).toBeLessThan(0.3);
-  // The automatic objects and the other tools stay out of the way.
-  await page.click("#ruler");
-  expect((await state(page)).ruler).toBeNull();
-});
-
-test("the photo ruler takes a photo with the camera", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.goto("./");
-  await page.click("#start-ruler");
-  await expect(page.locator("#ruler-shutter")).toBeVisible();
-  await expect.poll(async () => (await state(page)).plate, { timeout: 45_000 }).toBe("standard-80");
-  await page.click("#ruler-shutter");
-  await expect(page.locator("#ruler-retake")).toBeVisible({ timeout: 20_000 });
-  await expect.poll(async () => (await state(page)).ruler?.length ?? null, { timeout: 20_000 }).not.toBeNull();
-  await page.click("#ruler-retake");
-  await expect(page.locator("#ruler-shutter")).toBeVisible();
-  expect((await state(page)).ruler?.placed).toBe(false);
-});
-
 test("the skin spot sample: the ring plate and the spot", async ({ page }) => {
   await page.goto("./?sample=sample-ring-30");
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("ring-30");
   const spot = (await state(page)).blobs.find((b) => b.length > 3)!;
   expect(spot.length).toBeCloseTo(4.8, 0);
-  await page.click("#view-flat");
-  await expect(page.locator("#view-flat")).toHaveClass(/active/);
+  // The straight-down view, from the menu.
+  await page.click("#menu-button");
+  await page.click("#flat-view");
+  await page.click("#menu-button");
+  await expect(page.locator("#flat-view")).toContainText("Photo view");
 });
 
-test("the live camera finds the plate, captures and saves an annotated picture", async ({ page }) => {
+test("records with the camera until there are enough sharp pictures, combines them, measures and saves", async ({ page }) => {
+  // Recording analyses many frames under a software GPU.
+  test.setTimeout(180_000);
   await page.goto("./");
   await page.click("#start-camera");
+  await expect.poll(async () => (await state(page)).mode).toBe("record");
   await expect.poll(async () => (await state(page)).plate, { timeout: 45_000 }).toBe("standard-80");
-  await page.click("#capture");
-  await expect(page.locator("#capture")).toContainText("Live", { timeout: 20_000 });
+  // Live: no objects looked for, only the markers.
+  expect((await state(page)).blobs).toHaveLength(0);
+  await page.click("#record");
+  await expect(page.locator("#record-status")).toBeVisible();
+  await expect.poll(async () => (await state(page)).recording?.good ?? -1, { timeout: 60_000 }).toBeGreaterThan(0);
+  // It stops by itself when there are enough, and combines them.
+  await expect.poll(async () => (await state(page)).mode, { timeout: 120_000 }).toBe("measure");
+  const s = await state(page);
+  expect(s.combined).toBeGreaterThanOrEqual(16);
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+  await expect.poll(async () => (await state(page)).blobs.length, { timeout: 20_000 }).toBeGreaterThan(0);
   const download = page.waitForEvent("download");
   await page.click("#save");
   expect((await download).suggestedFilename()).toMatch(/^micrometerio-.*\.png$/);
+  // Back to recording.
+  await page.click("#record-again");
+  await expect.poll(async () => (await state(page)).mode).toBe("record");
+});
+
+test("stopping a recording right away keeps the camera running", async ({ page }) => {
+  await page.goto("./");
+  await page.click("#start-camera");
+  await expect.poll(async () => (await state(page)).mode).toBe("record");
+  await page.click("#record");
+  await page.click("#record");
+  await expect(page.locator("#hint")).toContainText("Not enough sharp pictures");
+  expect((await state(page)).mode).toBe("record");
+  expect((await state(page)).recording).toBeNull();
 });
 
 test("the plates can be downloaded", async ({ page, request }) => {

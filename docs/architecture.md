@@ -7,8 +7,10 @@ src/
 ├── markers/       DICT_4X4_50, js-aruco2 candidates, subpixel edge refinement, decoding.
 ├── calibration/   the plates (plates.json) and the pose: plate identification, robust homography, checks.
 ├── measurement/   tools (distance), blobs (automatic objects), grid spacings, quality, uncertainty, units.
+├── recording/     a recording: frames chosen (selection), resampled into the reference picture
+│                  (warp, frame), combined into one picture with less noise (fuse); the recorder.
 ├── workers/       analyse.ts (the whole analysis, pure), the Web Worker and its client.
-├── camera/        getUserMedia, torch, autofocus, camera switching, high-resolution stills.
+├── camera/        getUserMedia, torch, autofocus, camera switching.
 ├── rendering/     the picture layer (WebGPU shader, Canvas 2D fallback) and the overlay (labels, lines).
 ├── storage/       settings in IndexedDB.
 ├── ui/            the app (state, gestures, sheets) and styles.
@@ -52,6 +54,38 @@ objects: the object area sampled on a millimetre grid through the homography,
 
 Lens distortion correction (intrinsic calibration) slots in before the
 homography; it is planned for phase 2.
+
+## Recording
+
+A hand-held device never stands still, and a single frame is noisy and often
+blurred. So the app has two modes: **record** (the live camera; only markers
+and plate pose are computed, no objects, no grid) and **measure** (one still
+picture with everything).
+
+```text
+camera frame ──► idle vision worker (2-3 workers on devices with the cores)
+   │  analysis without objects: markers, plate, pose, edge width, reprojection error
+   ▼
+gate: plate found, markers spread over it, edges ≤ 6 px, fit ≤ 1.5 px
+   │  the first good frame becomes the reference picture: its plate with a margin
+   │  every later one: resampled into it (Catmull-Rom) via H_frame · H_reference⁻¹
+   ▼
+selection (main thread): blur = hypot(edge width, 2 · rms), in reference px;
+   keep the sharpest, drop those > max(1.35 × best, best + 0.5 px)
+   │  16 kept: done (or stopped by hand with ≥ 3; or 30 s)
+   ▼
+fusion, in bands of rows on all workers at once:
+   brightness matched per frame and channel; noise per frame from the MAD
+   to the per-pixel median; per pixel: start at the median of the 5 sharpest,
+   two rounds of Tukey's biweight, weights sharpness / noise²
+   │
+   ▼
+the combined picture is analysed like any photo (markers, pose, objects) ──► measure mode
+```
+
+`tests/integration/recording.test.ts` runs this on a shaking virtual camera:
+3.3× less noise on the paper with 12 frames, edges as sharp, every reference
+object within 0.07 mm.
 
 ## Rendering
 

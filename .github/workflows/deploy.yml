@@ -1,12 +1,16 @@
 name: Deploy to GitHub Pages
 
-# Every push to main (and a run by hand) builds the app and publishes it,
-# with the printable plates (plates/*.pdf) and the sample pictures, to
-# https://dinamika-games.github.io/micrometerio/
+# For now, every push to any branch (and a run by hand) builds the app and
+# publishes it, with the printable plates (plates/*.pdf) and the sample
+# pictures, to https://dinamika-games.github.io/micrometerio/ , so that a
+# change can be tried on a phone or tablet right away. The newest push wins.
+# The tests run in ci.yml; here only the type check and the build.
+# (The github-pages environment must allow deployments from other branches
+# than main: Settings → Environments → github-pages.)
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +20,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -30,9 +34,6 @@ jobs:
           cache: npm
 
       - run: npm ci
-
-      - name: Test
-        run: npm test
 
       - name: Build
         run: npm run build

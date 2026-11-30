@@ -25,9 +25,10 @@ try {
     await page.waitForFunction(() => document.querySelector(".quality-text")?.textContent !== "No plate", null, { timeout: 120_000 });
     await page.waitForTimeout(2500);
     await page.screenshot({ path: `${out}/${sample}.png` });
-    console.log(sample, await page.textContent(".quality-text"), await page.textContent("#info-grid"));
+    console.log(sample, await page.textContent(".quality-text"));
   }
-  await page.click("#view-flat");
+  await page.click("#menu-button");
+  await page.click("#flat-view");
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${out}/flat-ring.png` });
   await browser.close();

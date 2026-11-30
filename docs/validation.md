@@ -34,7 +34,7 @@ caliper (resolution 0.01 mm), three times each, by the mean:
 | Camera angle | straight above, ~20°, ~40° |
 | Camera distance | 10, 15, 25 cm |
 | Marker occlusion | none, 2 markers covered, 4 covered |
-| Image resolution | live frame, captured photo |
+| Picture | one opened photo, a recording (combined frames) |
 | Lighting | daylight, lamp from one side, dim room |
 | Printer scaling | with and without the printer check |
 | Object height | flat paper square, 1 mm washer, 5 mm block |

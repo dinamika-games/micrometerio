@@ -1,7 +1,6 @@
 // The camera: rear camera preferred, the highest practical resolution for the
-// live picture, continuous autofocus and the torch where available, switching
-// between cameras, and high-resolution stills (ImageCapture.takePhoto, where
-// supported; the live stream usually has a lower resolution than photos).
+// live picture (the frames of a recording come from it), continuous autofocus
+// and the torch where available, switching between cameras.
 
 export interface CameraInfo {
   readonly deviceId: string;
@@ -11,12 +10,6 @@ export interface CameraInfo {
 interface TorchCapabilities extends MediaTrackCapabilities {
   torch?: boolean;
   focusMode?: string[];
-}
-
-declare class ImageCapture {
-  constructor(track: MediaStreamTrack);
-  takePhoto(settings?: { imageWidth?: number; imageHeight?: number }): Promise<Blob>;
-  getPhotoCapabilities(): Promise<{ imageWidth?: { max: number }; imageHeight?: { max: number } }>;
 }
 
 export class Camera {
@@ -112,31 +105,5 @@ export class Camera {
         // Not supported after all: fine.
       }
     }
-  }
-
-  /** The current frame of the live picture. */
-  async grabFrame(): Promise<ImageBitmap> {
-    return createImageBitmap(this.video);
-  }
-
-  /**
-   * A still picture at the camera's full resolution where the browser can
-   * take photos (Chrome on Android), else the current frame of the stream.
-   */
-  async takePhoto(): Promise<{ bitmap: ImageBitmap; highResolution: boolean }> {
-    const track = this.track;
-    if (track !== null && typeof (globalThis as { ImageCapture?: unknown }).ImageCapture === "function") {
-      try {
-        const capture = new ImageCapture(track);
-        const caps = await capture.getPhotoCapabilities().catch(() => ({}) as Awaited<ReturnType<ImageCapture["getPhotoCapabilities"]>>);
-        const blob = await capture.takePhoto(caps.imageWidth?.max ? { imageWidth: caps.imageWidth.max } : undefined);
-        const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
-        if (bitmap.width >= this.video.videoWidth) return { bitmap, highResolution: bitmap.width > this.video.videoWidth };
-        bitmap.close();
-      } catch {
-        // Fall back to the frame of the stream.
-      }
-    }
-    return { bitmap: await this.grabFrame(), highResolution: false };
   }
 }

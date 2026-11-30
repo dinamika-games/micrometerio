@@ -21,8 +21,8 @@ No backend, no account, no ads, no tracking: all image processing happens on the
 1. **Print** the plates at **100 %** ("Actual size", never "Fit to page"). Glue them onto card so that they lie flat.
 2. *Optional, for the most exact results:* measure the two 100 mm bars on the sheet with a ruler and enter the lengths in Menu → *Printer check*. A printer that scales by 1 % cannot be seen in a photo (the plate just looks a little closer); the check corrects it, separately along X and Y.
 3. **Put the specimen** in the white area, or lay a ring flat on the skin with the spot in the hole.
-4. **Start the camera** and hold the phone straight above the plate so that the markers can be seen. Wait for the green light.
-5. **Capture** for a sharp still, **Measure** to drag between two points (a loupe appears under the finger), **Grid** for spacing and colour, **Save** to keep the annotated picture. Or press **Ruler**: take a photo, then drag the markers A and B to the two ends of whatever you want to measure.
+4. **Record:** start the camera, hold the phone or tablet straight above the plate so that the markers are outlined, and press the big **record** button. Hold still until the ring is full (16 sharp pictures; the phone vibrates). **Flash** turns on the torch where there is one.
+5. **Measure:** the sharp pictures are combined into one still picture with much less noise, with the grid and the objects measured. Drag on it with one finger to lay a ruler (a loupe appears under the finger; drag its ends to adjust), pinch to zoom, **Save** to keep the annotated picture, **Record** for a new one. Grid spacing and colour, and the straight-down view, are in the menu.
 
 No printer or camera at hand? Try the **Seeds** or **Skin spot** sample on the start screen, or open a photo.
 
@@ -44,7 +44,8 @@ The plates are recognised by their marker ids, so any plate can be used at any t
 
 ```mermaid
 flowchart LR
-    A["Camera frame<br/>or photo"] --> B["Markers<br/>js-aruco2 in a worker,<br/>corners between pixels"]
+    R["Recording<br/>sharp frames, lined up<br/>and combined"] --> A
+    A["Combined picture<br/>or photo"] --> B["Markers<br/>js-aruco2 in a worker,<br/>corners between pixels"]
     B --> C["Plate<br/>from the marker ids"]
     C --> D["Homography<br/>robust over marker pairs,<br/>Levenberg–Marquardt"]
     D -->|degenerate / mirrored| A
@@ -56,13 +57,14 @@ flowchart LR
     H --> I["Save<br/>annotated PNG"]
 ```
 
-| The start screen | The 3 cm ring on skin, live |
+| The start screen | The 3 cm ring on skin, measured |
 |---|---|
 | ![The start screen: a plate with a leaf and a magnifier, the buttons Start the camera, Seeds sample, Skin spot sample, Open a photo and Print plates](docs/screenshots/welcome.png) | ![The 3 cm ring on skin in perspective, every marker bracketed, the grid in the hole, the spot labelled 4.8 × 3.6 mm ± 0.1 and a smaller one 1.21 × 1.20 mm ± 0.08, the light says Good](docs/screenshots/sample-ring-30.png) |
 
+* **Record, then measure:** a hand never holds still, so instead of one photo, Micrometerio records: every camera frame where the markers are read is lined up with the first through the plate (the plate's homography in both frames), the blurry ones are dropped, and the sharpest 16 are combined per pixel with a robust mean (frames that disagree at a pixel, like a passing finger, are ignored there). About 4× less noise than a single frame, and edges at least as sharp. While recording, only the markers read are shown; the objects, the grid and the rulers are for the still picture.
 * **Automatic objects:** on an even background (the paper, or skin in a ring's hole) every object is outlined and gets its **longest line** (maximum Feret diameter) and its **width** at a right angle to it, labelled "length × width".
-* **Photo and flat view:** the camera picture, or the plate rectified to a top-down view.
-* **Measurements stay on the paper:** points live on the plate, so in the live view a line stays where it was set as the phone moves. In the photo ruler the points live in the photo and can go beyond the plate.
+* **Photo and straight-down view:** the picture, or the plate rectified to a top-down view.
+* **Rulers on the paper:** their ends live on the plate, in millimetres.
 * **Grid** from 10 mm down to 10 µm (or automatic); subdivisions the camera cannot resolve are hidden, whatever the digital zoom.
 * **Quality light** (green, yellow, red) with hints like "Come a little closer" or "Hold still".
 
@@ -80,12 +82,12 @@ Every value carries an estimated "±" and is rounded to it. On the synthetic sam
 
 | | Camera | WebGPU | Notes |
 |---|---|---|---|
-| Android Chrome | ✓ (full-resolution photos via ImageCapture) | ✓ | torch where the phone supports it |
-| iOS Safari | ✓ | ✓ on iOS 26+, else Canvas 2D | stills are frames of the video stream |
+| Android Chrome | ✓ | ✓ | flash (torch) where the phone supports it; vibrates when a recording is done |
+| iOS Safari | ✓ | ✓ on iOS 26+, else Canvas 2D | |
 | Desktop Chrome, Edge | ✓ webcam | ✓ | |
 | Firefox | ✓ webcam | depends on version and OS | Canvas 2D fallback |
 
-Marker detection is plain JavaScript (js-aruco2) in a Web Worker, with no WebAssembly and no OpenCV.js, so it runs in every browser that runs the page.
+The pictures are recorded from the video stream (up to 1920 × 1080). Marker detection is plain JavaScript (js-aruco2) in Web Workers, with no WebAssembly and no OpenCV.js, so it runs in every browser that runs the page.
 
 ## Development
 
@@ -104,11 +106,11 @@ npm run verify:opencv  # cross-check the dictionary and the printed plates with 
 
 For `test:e2e` with Google Chrome instead of Playwright's Chromium, set `PW_CHANNEL=chrome`. The camera needs `https` or `localhost`; to try it on a phone, use `npx vite --host` behind an https tunnel, or the deployed site.
 
-Every push to `main` builds the app and deploys it, with the plates and the samples, to GitHub Pages (`deploy.yml`). CI (`ci.yml`) runs every test on pushes and pull requests. Pushing a tag `v*` runs the tests, checks that the plates are up to date, and attaches the plate PDFs and the built web app to the GitHub Release of that tag (`release.yml`).
+For now, every push (to any branch) builds the app and deploys it, with the plates and the samples, to GitHub Pages (`deploy.yml`), so that a change can be tried on a phone right away. CI (`ci.yml`) runs every test on pushes and pull requests. Pushing a tag `v*` runs the tests, checks that the plates are up to date, and attaches the plate PDFs and the built web app to the GitHub Release of that tag (`release.yml`).
 
 ## Phases
 
-1. **Minimum viable product.** Done: camera, plates, marker detection, plate recognition, homography, grid, distance, photo ruler, automatic objects, flat view, loupe, quality, export, Pages deployment.
+1. **Minimum viable product.** Done: camera, plates, marker detection, plate recognition, homography, grid, distance, recording with frame combination, automatic objects, flat view, loupe, quality, export, Pages deployment.
 2. **Scientific instrument.** Intrinsic camera calibration (ChArUco), more tools (area, perimeter, angle, circle), physical validation.
 3. **Educational experience.** Notebook, challenges, comparisons, translations, observation sheets.
 4. **Physical explorer kit.**

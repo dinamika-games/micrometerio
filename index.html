@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   </head>
   <body>
-    <div id="app" class="app">
+    <div id="app" class="app" data-mode="welcome">
       <header class="topbar">
         <div class="brand">
           <svg class="brand-icon" viewBox="0 0 48 48" aria-hidden="true"><use href="#i-logo" /></svg>
@@ -30,21 +30,13 @@
         <canvas id="overlay" class="layer overlay"></canvas>
         <video id="video" playsinline muted hidden></video>
         <div id="hint" class="hint" hidden></div>
-        <button id="clear-measurements" class="floating clear" type="button" hidden aria-label="Remove measurements">
-          <svg viewBox="0 0 24 24"><use href="#i-trash" /></svg>
-        </button>
-        <div id="ruler-bar" class="ruler-bar" hidden>
-          <button id="ruler-shutter" class="shutter" type="button" aria-label="Take the photo"><span></span></button>
-          <div id="ruler-readout" class="ruler-readout" hidden aria-live="polite"><b id="ruler-value"></b><small id="ruler-detail"></small></div>
-          <button id="ruler-retake" class="pill-button" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg>New photo</button>
-        </div>
+        <div id="record-status" class="record-status" hidden aria-live="polite"><b id="record-count"></b><small id="record-detail"></small></div>
         <section id="welcome" class="welcome">
           <div class="welcome-card">
             <svg class="welcome-art" viewBox="0 0 240 150" aria-hidden="true"><use href="#art-lab" /></svg>
             <h1>Discover the tiny world around you</h1>
-            <p>Put a leaf, a seed or a grain of sand on a printed plate and measure it to a tenth of a millimetre.</p>
+            <p>Put a leaf, a seed or a grain of sand on a printed plate. Record it for a few seconds, then measure it to a tenth of a millimetre.</p>
             <button id="start-camera" class="big-button primary" type="button"><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg>Start the camera</button>
-            <button id="start-ruler" class="big-button ruler" type="button"><svg viewBox="0 0 24 24"><use href="#i-photo-ruler" /></svg>Photo ruler: snap and measure</button>
             <div class="welcome-row">
               <button class="big-button sample" data-sample="sample-standard-80" type="button"><svg viewBox="0 0 24 24"><use href="#i-seed" /></svg>Seeds sample</button>
               <button class="big-button sample" data-sample="sample-ring-30" type="button"><svg viewBox="0 0 24 24"><use href="#i-ring" /></svg>Skin spot sample</button>
@@ -58,22 +50,16 @@
         </section>
       </main>
 
-      <div class="infobar">
-        <span id="info-grid" class="chip">Grid: auto</span>
-        <span id="info-zoom" class="chip" title="Digital zoom: makes things bigger, not sharper">Zoom: 1×</span>
-        <span id="info-plate" class="chip plate-chip">No plate</span>
-        <div class="segmented" role="group" aria-label="View">
-          <button id="view-image" class="active" type="button">Photo</button>
-          <button id="view-flat" type="button">Flat</button>
-        </div>
-      </div>
-
+      <!-- Record mode: hold over the plate and record. Measure mode: rulers on the combined picture. -->
       <nav class="toolbar">
-        <button id="capture" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-capture" /></svg><span>Capture</span></button>
-        <button id="ruler" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-photo-ruler" /></svg><span>Ruler</span></button>
-        <button id="measure" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg><span>Measure</span></button>
-        <button id="grid" class="tool" type="button" data-open="grid-sheet"><svg viewBox="0 0 24 24"><use href="#i-grid" /></svg><span>Grid</span></button>
-        <button id="save" class="tool" type="button"><svg viewBox="0 0 24 24"><use href="#i-save" /></svg><span>Save</span></button>
+        <button id="flash" class="tool record-only" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-torch" /></svg><span>Flash</span></button>
+        <button id="record" class="record-button record-only" type="button" aria-label="Record">
+          <svg class="record-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="45" /><circle id="record-progress" class="progress" cx="50" cy="50" r="45" pathLength="100" /></svg>
+          <span class="record-dot"></span>
+        </button>
+        <button id="record-again" class="tool measure-only" type="button"><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg><span>Record</span></button>
+        <button id="clear-measurements" class="tool measure-only" type="button"><svg viewBox="0 0 24 24"><use href="#i-trash" /></svg><span>Clear</span></button>
+        <button id="save" class="tool measure-only" type="button"><svg viewBox="0 0 24 24"><use href="#i-save" /></svg><span>Save</span></button>
       </nav>
       <input id="file-input" type="file" accept="image/*" hidden />
     </div>
@@ -96,9 +82,10 @@
         <label class="menu-item" for="file-input"><svg viewBox="0 0 24 24"><use href="#i-image" /></svg>Open a photo</label>
         <button class="menu-item sample" data-sample="sample-standard-80" type="button"><svg viewBox="0 0 24 24"><use href="#i-seed" /></svg>Seeds sample</button>
         <button class="menu-item sample" data-sample="sample-ring-30" type="button"><svg viewBox="0 0 24 24"><use href="#i-ring" /></svg>Skin spot sample</button>
+        <button class="menu-item" data-open="grid-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-grid" /></svg>Grid</button>
+        <button id="flat-view" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg><span>Straight-down view</span></button>
         <button class="menu-item" data-open="plates-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-print" /></svg>Print the plates</button>
         <button id="switch-camera" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-flip" /></svg>Switch camera</button>
-        <button id="torch" class="menu-item" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-torch" /></svg>Torch</button>
         <button class="menu-item" data-open="printer-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-ruler" /></svg>Printer check (optional)</button>
         <button class="menu-item" data-open="limits-sheet" type="button"><svg viewBox="0 0 24 24"><use href="#i-info" /></svg>How exact is it?</button>
       </div>
@@ -129,7 +116,7 @@
         <li><b>Flat things measure best.</b> Things sticking up look bigger: 5 mm high with the phone 10 cm away looks about 5 % bigger.</li>
         <li><b>Zooming in</b> on the screen makes things bigger, but does not show more detail than the camera saw.</li>
         <li><b>Print at 100 %</b> and check the bars. Keep the paper flat.</li>
-        <li><b>Hold still</b>, in good light, straight above the plate.</li>
+        <li><b>Hold still</b>, in good light, straight above the plate, until the ring is full: the sharpest pictures of the recording are combined into one, with much less noise.</li>
         <li><b>Skin spots:</b> Micrometerio is a toy for exploring, not a medical device. If a spot changes, grows, itches or bleeds, show it to a doctor.</li>
       </ul>
       <p class="note">Targets (not guaranteed): handheld phone 0.2–0.5 mm; see docs/accuracy.md.</p>
@@ -146,10 +133,7 @@
       <symbol id="i-logo" viewBox="0 0 48 48"><circle cx="20" cy="20" r="13" fill="#e9fff8" stroke="currentColor" stroke-width="4"/><path d="M29.5 29.5 L42 42" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M13 20h14M16 16v8M20 17v6M24 16v8" stroke="#0f766e" stroke-width="2.2" stroke-linecap="round"/></symbol>
       <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></symbol>
       <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-      <symbol id="i-capture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" fill="currentColor"/></symbol>
-      <symbol id="i-live" viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
       <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 8v3M9 8v4M12 8v3M15 8v4M18 8v3" stroke="currentColor" stroke-width="1.8"/></symbol>
-      <symbol id="i-photo-ruler" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 15.5l9-7" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2 1.6"/><circle cx="7" cy="16" r="2.3" fill="currentColor"/><circle cx="17" cy="8" r="2.3" fill="currentColor"/></symbol>
       <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
       <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v10m-4-4 4 4 4-4M5 16v3h14v-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
