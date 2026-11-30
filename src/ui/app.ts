@@ -222,6 +222,7 @@ export class App {
       if (file) void this.loadFile(file);
       input.value = "";
     });
+    $("back").addEventListener("click", () => this.backToWelcome());
     $("record").addEventListener("click", () => void this.recordButton());
     $("record-again").addEventListener("click", () => void this.backToRecording());
     $("flash").addEventListener("click", () => void this.toggleFlash());
@@ -266,6 +267,7 @@ export class App {
   private updateControls(): void {
     this.app.dataset.mode = this.appMode;
     $("welcome").hidden = this.appMode !== "welcome";
+    $("back").hidden = this.appMode === "welcome";
     const live = this.appMode === "record";
     const flash = $<HTMLButtonElement>("flash");
     const photoFlash = this.photoFlash();
@@ -573,6 +575,32 @@ export class App {
     this.updateControls();
   }
 
+  /** The back button: leave the sample, the picture or the camera for the start screen. */
+  private backToWelcome(): void {
+    if (this.combining || this.takingPhoto) return;
+    this.cancelRecording();
+    this.camera.stop();
+    this.still?.close();
+    this.still = null;
+    this.stillVersion++;
+    this.combination = null;
+    this.stillKind = "other";
+    this.sourceKind = "none";
+    this.source = null;
+    this.objectsShown = false;
+    this.mode = "image";
+    this.resetView();
+    this.resetAnalysis();
+    this.plate = null;
+    this.measurements = [];
+    this.selected = null;
+    this.quality = { level: "red", hints: ["show-plate"], score: 0 };
+    this.updateStatus();
+    $("hint").hidden = true;
+    if (new URLSearchParams(location.search).has("sample")) history.replaceState(null, "", location.pathname);
+    this.updateControls();
+  }
+
   private async backToRecording(): Promise<void> {
     if (this.camera.active) this.useCameraSource();
     else await this.startCamera();
@@ -611,7 +639,10 @@ export class App {
     this.updateControls();
     if (!given) this.showHint("Looking closely…", 1500);
     try {
-      const analysis = given ?? (await this.vision.analyse(await createImageBitmap(this.still), this.analyseOptions(false)));
+      const still = this.still;
+      const analysis = given ?? (await this.vision.analyse(await createImageBitmap(still), this.analyseOptions(false)));
+      // Left in the meantime (back to the start, another picture).
+      if (this.still !== still) return;
       this.applyAnalysis(analysis, false);
       if (!this.mapping) this.showHint("No plate found in this picture", 3000);
       else {

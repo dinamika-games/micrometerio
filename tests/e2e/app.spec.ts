@@ -16,6 +16,7 @@ interface State {
   still: { kind: "photo" | "recording" | "frame" | "other"; width: number; height: number } | null;
   blobs: { x: number; y: number; length: number; width: number | null }[];
   measurements: number[];
+  video: string;
 }
 
 const state = (page: Page) => page.evaluate(() => (window as unknown as { micrometerio: { testState(): State } }).micrometerio.testState());
@@ -150,6 +151,22 @@ test("stopping a recording right away keeps the camera running", async ({ page }
   await expect(page.locator("#hint")).toContainText("Not enough sharp pictures");
   expect((await state(page)).mode).toBe("record");
   expect((await state(page)).recording).toBeNull();
+});
+
+test("the back button leaves a sample and the camera for the start screen", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.locator("#back")).toBeHidden();
+  await page.click('#welcome [data-sample="sample-standard-80"]');
+  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+  await page.click("#back");
+  expect((await state(page)).mode).toBe("welcome");
+  await expect(page.locator("#welcome")).toBeVisible();
+  await expect(page.locator("#back")).toBeHidden();
+  await page.click("#start-camera");
+  await expect.poll(async () => (await state(page)).mode).toBe("record");
+  await page.click("#back");
+  expect((await state(page)).mode).toBe("welcome");
+  expect((await state(page)).video).toBe("0x0");
 });
 
 test("the plates can be downloaded", async ({ page, request }) => {

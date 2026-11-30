@@ -36,6 +36,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .brand-icon { width: 30px; height: 30px; color: #e9fff8; }
 .brand-name { font-weight: 900; letter-spacing: 0.08em; font-size: 1.05rem; white-space: nowrap; }
 .icon-button { width: 44px; height: 44px; border-radius: 14px; border: 0; background: rgba(255,255,255,0.08); color: inherit; display: grid; place-items: center; cursor: pointer; }
+.icon-button[hidden] { display: none; }
 .quality { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 10px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.25); color: #fff; font-weight: 800; cursor: pointer; min-height: 40px; transition: border-color .3s, background .3s; }
 .quality-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(248,113,113,0.25); transition: background .3s, box-shadow .3s; }
 .quality[data-level="green"] { border-color: rgba(52,211,153,0.6); }
