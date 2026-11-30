@@ -34,13 +34,81 @@ function plateExtent(scene: RenderScene): number {
   return (plate.outline.kind === "ring" ? plate.outline.outerRadius : plate.outline.half) * s;
 }
 
-function drawImageWarped(ctx: Ctx, scene: RenderScene): void {
+/** A box on the screen, device px. */
+interface Bounds {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/** A smaller copy of a still picture; `scale`: its pixels per picture pixel. */
+interface Level {
+  readonly image: CanvasImageSource;
+  readonly scale: number;
+}
+
+/** A piece of a large still picture at full resolution, at (x, y) in picture px. */
+interface Tile {
+  readonly image: CanvasImageSource;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * How a still picture is drawn quickly: halved copies for where the screen shows it smaller and,
+ * for a large picture, its full resolution in tiles (one huge picture, like a photo of 12
+ * megapixels, stalls the drawing for seconds, even when only a little of it is on the screen).
+ */
+interface Pyramid {
+  readonly levels: readonly Level[];
+  readonly tiles: readonly Tile[];
+}
+
+const NO_PYRAMID: Pyramid = { levels: [], tiles: [] };
+/** Pictures larger than this (px, either side) are drawn in tiles of TILE px at full resolution. */
+const TILE_ABOVE = 2048;
+const TILE = 1024;
+
+/** Draw the picture's region `box` (picture px) through the current transform. */
+function drawSource(ctx: Ctx, element: CanvasImageSource, width: number, height: number, image: CanvasImageSource | null, tiles: readonly Tile[], box: Bounds): void {
+  if (image !== null || tiles.length === 0) {
+    ctx.drawImage(image ?? element, 0, 0, width, height);
+    return;
+  }
+  for (const t of tiles) {
+    if (t.x > box.x1 || t.x + t.w < box.x0 || t.y > box.y1 || t.y + t.h < box.y0) continue;
+    ctx.drawImage(t.image, t.x, t.y, t.w, t.h);
+  }
+}
+
+/** The smallest copy that still has a pixel for every screen pixel (`screenPerImage`: screen px per picture px). */
+function pickLevel(levels: readonly Level[], screenPerImage: number): Level | null {
+  let best: Level | null = null;
+  for (const level of levels) if (level.scale >= screenPerImage && (best === null || level.scale < best.scale)) best = level;
+  return best;
+}
+
+/**
+ * Draws the picture; in the rectified view, only the triangles of the mesh that reach into `bounds`.
+ * `levels`: smaller copies of a still picture, drawn instead of it where the screen shows it smaller
+ * (a photo of 12 megapixels resampled every frame makes the drawing crawl).
+ */
+function drawImageWarped(ctx: Ctx, scene: RenderScene, bounds: Bounds = { x0: 0, y0: 0, x1: scene.width, y1: scene.height }, pyramid: Pyramid = NO_PYRAMID): void {
   const source = scene.source;
   if (source === null) return;
+  const screenPerImage =
+    scene.mode === "image" ? scene.view.scale : scene.mapping ? scene.view.scale / scene.mapping.pixelsPerMillimetreAt(platePoint(0, 0)) : 1;
+  // A smaller copy where it is enough; otherwise full resolution (in tiles, if any).
+  const image = pickLevel(pyramid.levels, screenPerImage)?.image ?? null;
+  const draw = (box: Bounds) => drawSource(ctx, source.element, source.width, source.height, image, pyramid.tiles, box);
   if (scene.mode === "image") {
-    ctx.setTransform(scene.view.scale, 0, 0, scene.view.scale, scene.view.offsetX, scene.view.offsetY);
+    const v = scene.view;
+    ctx.setTransform(v.scale, 0, 0, v.scale, v.offsetX, v.offsetY);
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(source.element, 0, 0, source.width, source.height);
+    draw({ x0: (bounds.x0 - v.offsetX) / v.scale, y0: (bounds.y0 - v.offsetY) / v.scale, x1: (bounds.x1 - v.offsetX) / v.scale, y1: (bounds.y1 - v.offsetY) / v.scale });
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     return;
   }
@@ -64,6 +132,14 @@ function drawImageWarped(ctx: Ctx, scene: RenderScene): void {
   const triangle = (a: ReturnType<typeof vertex>, b: ReturnType<typeof vertex>, c: ReturnType<typeof vertex>) => {
     const [s0, s1, s2] = [a.image, b.image, c.image];
     const [d0, d1, d2] = [a.screen, b.screen, c.screen];
+    if (
+      Math.max(d0.x, d1.x, d2.x) < bounds.x0 ||
+      Math.min(d0.x, d1.x, d2.x) > bounds.x1 ||
+      Math.max(d0.y, d1.y, d2.y) < bounds.y0 ||
+      Math.min(d0.y, d1.y, d2.y) > bounds.y1
+    ) {
+      return;
+    }
     const den = (s1.x - s0.x) * (s2.y - s0.y) - (s2.x - s0.x) * (s1.y - s0.y);
     if (Math.abs(den) < 1e-9) return;
     // The affine map taking the source triangle onto the destination one.
@@ -89,7 +165,7 @@ function drawImageWarped(ctx: Ctx, scene: RenderScene): void {
     ctx.closePath();
     ctx.clip();
     ctx.setTransform(m11, m21, m12, m22, dx, dy);
-    ctx.drawImage(source.element, 0, 0, source.width, source.height);
+    draw({ x0: Math.min(s0.x, s1.x, s2.x) - 2, y0: Math.min(s0.y, s1.y, s2.y) - 2, x1: Math.max(s0.x, s1.x, s2.x) + 2, y1: Math.max(s0.y, s1.y, s2.y) + 2 });
     ctx.restore();
   };
   for (let j = 0; j < n; j++) {
@@ -270,7 +346,8 @@ export class CanvasRenderer implements PictureRenderer {
   readonly kind = "canvas" as const;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly scratch = document.createElement("canvas");
+  /** The still picture prepared for drawing, made once per picture. */
+  private pyramid: { readonly version: number; readonly pyramid: Pyramid } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -284,14 +361,57 @@ export class CanvasRenderer implements PictureRenderer {
     }
   }
 
+  /** A still picture prepared for drawing (nothing for the live video). */
+  private pyramidOf(scene: RenderScene): Pyramid {
+    const source = scene.source;
+    if (source === null || source.live) return NO_PYRAMID;
+    if (this.pyramid?.version === source.version) return this.pyramid.pyramid;
+    const canvas = (width: number, height: number) => {
+      const c = document.createElement("canvas");
+      c.width = width;
+      c.height = height;
+      return c;
+    };
+    const tiles: Tile[] = [];
+    if (Math.max(source.width, source.height) > TILE_ABOVE) {
+      for (let y = 0; y < source.height; y += TILE) {
+        for (let x = 0; x < source.width; x += TILE) {
+          const w = Math.min(TILE, source.width - x);
+          const h = Math.min(TILE, source.height - y);
+          const tile = canvas(w, h);
+          tile.getContext("2d")!.drawImage(source.element, x, y, w, h, 0, 0, w, h);
+          tiles.push({ image: tile, x, y, w, h });
+        }
+      }
+    }
+    const levels: Level[] = [];
+    let previous: CanvasImageSource = source.element;
+    let width = source.width;
+    let height = source.height;
+    while (Math.max(width, height) > 1024) {
+      width = Math.ceil(width / 2);
+      height = Math.ceil(height / 2);
+      const level = canvas(width, height);
+      const c = level.getContext("2d")!;
+      c.imageSmoothingQuality = "high";
+      c.drawImage(previous, 0, 0, width, height);
+      levels.push({ image: level, scale: width / source.width });
+      previous = level;
+    }
+    const pyramid = { levels, tiles };
+    this.pyramid = { version: source.version, pyramid };
+    return pyramid;
+  }
+
   render(scene: RenderScene): void {
     this.resize(scene.width, scene.height);
+    const pyramid = this.pyramidOf(scene);
     const ctx = this.ctx;
     const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#0f1416";
     ctx.fillRect(0, 0, scene.width, scene.height);
-    if (scene.source && (!scene.source.live || (scene.source.element as HTMLVideoElement).readyState >= 2)) drawImageWarped(ctx, scene);
+    if (scene.source && (!scene.source.live || (scene.source.element as HTMLVideoElement).readyState >= 2)) drawImageWarped(ctx, scene, undefined, pyramid);
     drawPlateDecorations(ctx, scene, dpr);
     drawDetections(ctx, scene, dpr);
 
@@ -312,23 +432,29 @@ export class CanvasRenderer implements PictureRenderer {
 
     const loupe = scene.loupe;
     if (loupe) {
-      const size = Math.ceil((2 * loupe.radius) / loupe.magnification) + 2;
-      this.scratch.width = size;
-      this.scratch.height = size;
-      const sctx = this.scratch.getContext("2d")!;
-      sctx.drawImage(this.canvas, loupe.source.x - size / 2, loupe.source.y - size / 2, size, size, 0, 0, size, size);
+      // The picture drawn once more, magnified around the source point, into the circle. Not a copy
+      // of this canvas: reading it back from the GPU every frame stalls the drawing (a ruler then
+      // follows the finger at a few frames per second).
+      const k = loupe.magnification;
+      const magnified: RenderScene = {
+        ...scene,
+        view: { scale: scene.view.scale * k, offsetX: loupe.centre.x + (scene.view.offsetX - loupe.source.x) * k, offsetY: loupe.centre.y + (scene.view.offsetY - loupe.source.y) * k },
+        loupe: null,
+      };
+      const r = loupe.radius;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(loupe.centre.x, loupe.centre.y, loupe.radius, 0, Math.PI * 2);
+      ctx.arc(loupe.centre.x, loupe.centre.y, r, 0, Math.PI * 2);
       ctx.shadowColor = "rgba(0,0,0,0.5)";
       ctx.shadowBlur = 14 * dpr;
-      ctx.fillStyle = "#000";
+      ctx.fillStyle = "#0f1416";
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.clip();
-      ctx.imageSmoothingEnabled = true;
-      const drawn = size * loupe.magnification;
-      ctx.drawImage(this.scratch, loupe.centre.x - drawn / 2, loupe.centre.y - drawn / 2, drawn, drawn);
+      if (scene.source && (!scene.source.live || (scene.source.element as HTMLVideoElement).readyState >= 2)) {
+        drawImageWarped(ctx, magnified, { x0: loupe.centre.x - r, y0: loupe.centre.y - r, x1: loupe.centre.x + r, y1: loupe.centre.y + r }, pyramid);
+      }
+      drawPlateDecorations(ctx, magnified, dpr);
       ctx.strokeStyle = "rgba(255,64,102,0.9)";
       ctx.lineWidth = 1.2 * dpr;
       ctx.beginPath();

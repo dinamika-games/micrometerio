@@ -152,7 +152,6 @@ export class App {
 
   // Measuring.
   private measurements: Measurement[] = [];
-  private measurementAges = new Map<number, number>();
   private nextMeasurementId = 1;
   private selected: Measurement | null = null;
   private loupe: Loupe | null = null;
@@ -1265,7 +1264,7 @@ export class App {
         // A tap: the first point; the next tap sets the second.
         m.points = [m.points[0]];
       } else if (m.points.length === 2) {
-        this.measurementAges.set(m.id, this.now());
+        // Done: sparkles. The ruler stays as it was dragged (no growing in again, no label popping in late).
         const mid = this.plateToDevice({ x: (m.points[0].x + m.points[1].x) / 2, y: (m.points[0].y + m.points[1].y) / 2 });
         if (mid && (drag.created || !drag.moved || drag.index === 1)) this.sparkles.push(...burst(mid, this.dpr));
       }
@@ -1366,7 +1365,7 @@ export class App {
       ? this.measurements.map((m) => ({
           points: m.points,
           selected: m === this.selected && this.drag?.kind === "point",
-          label: m.points.length === 2 ? this.lineLabel(m.points[0], m.points[1], PALETTE.distance, "", t - (this.measurementAges.get(m.id) ?? t - 1), ENDPOINT_PIXELS.manual) : null,
+          label: m.points.length === 2 ? this.lineLabel(m.points[0], m.points[1], PALETTE.distance, "", 1, ENDPOINT_PIXELS.manual) : null,
         }))
       : [];
     let crosshair: OverlayScene["crosshair"] = null;
