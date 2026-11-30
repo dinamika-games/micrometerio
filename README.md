@@ -58,7 +58,7 @@ flowchart LR
 
 | The start screen | The 3 cm ring on skin, live |
 |---|---|
-| ![The start screen: a plate with a leaf and a magnifier, the buttons Start the camera, Seeds sample, Skin spot sample, Open a photo and Print plates](docs/screenshots/welcome.png) | ![The 3 cm ring on skin in perspective, every marker bracketed, the grid in the hole, the spot labelled 4.8 × 3.6 mm ± 0.1 and a smaller one 1.21 × 1.20 mm ± 0.08, the light says Good](docs/screenshots/sample-ring-30.png) |
+| ![The start screen: a plate with a leaf and a magnifier, the line "see how big it really is, millimetre by millimetre", the buttons Start the camera, Photo ruler, Seeds sample and Skin spot sample](docs/screenshots/welcome.png) | ![The 3 cm ring on skin in perspective, every marker bracketed, the grid in the hole, the spot labelled 4.8 × 3.6 mm ± 0.1 and a smaller one 1.21 × 1.20 mm ± 0.08, the light says Good](docs/screenshots/sample-ring-30.png) |
 
 * **Automatic objects:** on an even background (the paper, or skin in a ring's hole) every object is outlined and gets its **longest line** (maximum Feret diameter) and its **width** at a right angle to it, labelled "length × width".
 * **Photo and flat view:** the camera picture, or the plate rectified to a top-down view.
