@@ -1,7 +1,7 @@
 {
   "name": "micrometerio",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-rc1",
   "type": "module",
   "description": "Discover the tiny world around you: an optical micrometer for children.",
   "scripts": {
