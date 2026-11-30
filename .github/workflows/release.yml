@@ -3,7 +3,8 @@ name: Release
 # Pushing a tag v* runs the tests, checks that the printable plates in
 # public/plates/ are up to date with the generator, builds the app, and
 # attaches the plate PDFs and the built web app to the GitHub Release of that
-# tag (a tag with a suffix, such as v1.0.0-rc1, as a pre-release). Deployment to GitHub Pages stays with deploy.yml (every push to main).
+# tag (a tag with a suffix, such as v1.0.0-rc1, as a pre-release).
+# Deployment to GitHub Pages stays with deploy.yml (every push to main).
 
 on:
   push:
