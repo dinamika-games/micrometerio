@@ -13,7 +13,7 @@ interface State {
   combined: number;
   takingPhoto: boolean;
   canTakePhotos: boolean;
-  still: { kind: "photo" | "recording" | "other"; width: number; height: number } | null;
+  still: { kind: "photo" | "recording" | "frame" | "other"; width: number; height: number } | null;
   blobs: { x: number; y: number; length: number; width: number | null }[];
   measurements: number[];
 }
@@ -82,6 +82,23 @@ test("takes a photo by itself when every marker is seen, where the camera can ta
   await expect.poll(async () => (await state(page)).mode, { timeout: 90_000 }).toBe("measure");
   const s = await state(page);
   expect(s.still?.kind).toBe("photo");
+  expect(s.combined).toBe(0);
+  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+});
+
+test("without photos, takes the sharpest video frame by itself once every marker was held steadily", async ({ page }) => {
+  test.setTimeout(120_000);
+  // A browser without ImageCapture (like Safari or Firefox).
+  await page.addInitScript(() => delete (window as unknown as { ImageCapture?: unknown }).ImageCapture);
+  await page.goto("./");
+  await page.click("#start-camera");
+  await expect.poll(async () => (await state(page)).mode).toBe("record");
+  expect((await state(page)).canTakePhotos).toBe(false);
+  await expect(page.locator("#auto-photo")).toHaveAttribute("aria-pressed", "true");
+  // No button pressed: the ring fills while the markers are held, then the picture is measured.
+  await expect.poll(async () => (await state(page)).mode, { timeout: 90_000 }).toBe("measure");
+  const s = await state(page);
+  expect(s.still?.kind).toBe("frame");
   expect(s.combined).toBe(0);
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
 });

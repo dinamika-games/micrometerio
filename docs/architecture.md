@@ -113,8 +113,16 @@ analysed like any photo; edge blur in mm = edge width / px per mm
 measure mode
 ```
 
-Without `ImageCapture` (Safari, Firefox) the Auto photo button is hidden and
-recording is the only way.
+Without `ImageCapture` (Safari, Firefox) a video frame is taken instead:
+
+```text
+live analysis: plate found, every marker an inlier, plate moved ≤ 0.25 mm
+   │   each such analysis keeps a copy of its frame if its edge blur (mm) is the lowest so far
+   │   the record ring fills: min(analyses / 4, seconds held / 1.5)
+   │   the hold breaks: the ring empties, the kept frame is dropped
+   ▼ ring full
+the sharpest kept frame, analysed like any photo ──► measure mode
+```
 
 ## Rendering
 
