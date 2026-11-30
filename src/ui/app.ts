@@ -9,7 +9,8 @@
 //   sharp frames of the plate (src/recording) until there are enough, then
 //   combines them into one picture with less noise.
 // * Measure: that picture (or a sample, or an opened photo), still, with the
-//   grid, the objects found on the plate and rulers dragged with a finger.
+//   grid, rulers dragged with a finger and, on request (the "Auto measure"
+//   button), the objects found on the plate measured by themselves.
 //
 // All measuring happens in plate millimetres; the screen is only where
 // points are picked and results shown.
@@ -136,6 +137,10 @@ export class App {
   private lastCentre: Xy | null = null;
   private quality: QualityAssessment = { level: "red", hints: ["show-plate"], score: 0 };
   private blobs: ShownBlob[] = [];
+  /** Whether the objects on the plate are looked for and measured (the "Auto measure" button): off for every new picture. */
+  private objectsShown = false;
+  /** Looking for the objects right now. */
+  private findingObjects = false;
 
   // The view.
   private mode: ViewMode = "image";
@@ -235,9 +240,12 @@ export class App {
       ($("menu-sheet") as HTMLDialogElement).close();
       this.setMode(this.mode === "flat" ? "image" : "flat");
     });
+    $("find-objects").addEventListener("click", () => void this.toggleObjects());
     $("clear-measurements").addEventListener("click", () => {
       this.measurements = [];
       this.selected = null;
+      this.objectsShown = false;
+      this.updateControls();
     });
     $("switch-camera").addEventListener("click", () => {
       ($("menu-sheet") as HTMLDialogElement).close();
@@ -278,6 +286,54 @@ export class App {
     record.setAttribute("aria-label", this.recorder ? "Stop recording" : "Record");
     if (this.recorder === null && !this.combining) this.showRecordProgress(0);
     $("record-status").hidden = this.recorder === null || this.combining;
+    const objects = $<HTMLButtonElement>("find-objects");
+    objects.classList.toggle("active", this.objectsShown);
+    objects.setAttribute("aria-pressed", String(this.objectsShown));
+    objects.disabled = this.findingObjects || this.analysingStill;
+  }
+
+  /** The "Auto measure" button: find and measure the objects on the plate, or hide them again. */
+  private async toggleObjects(): Promise<void> {
+    if (this.appMode !== "measure" || this.findingObjects) return;
+    if (this.objectsShown) {
+      this.objectsShown = false;
+      this.updateControls();
+      return;
+    }
+    if (!this.mapping || !this.still) {
+      this.showHint("Auto measure needs the plate in the picture", 2500);
+      return;
+    }
+    this.objectsShown = true;
+    if (this.blobs.length > 0) {
+      this.updateControls();
+      return;
+    }
+    const still = this.still;
+    const version = this.stillVersion;
+    this.findingObjects = true;
+    this.updateControls();
+    this.showHint("Looking for objects on the plate…", 15_000);
+    try {
+      const analysis = await this.vision.analyse(await createImageBitmap(still), this.analyseOptions(false));
+      if (this.stillVersion !== version || !this.objectsShown) return;
+      // The same picture: only the objects are new.
+      if (analysis.plateToImage !== null) this.analysis = analysis;
+      const t = this.now();
+      this.blobs = analysis.blobs.map((data) => ({ data, since: t }));
+      this.showHint(
+        this.blobs.length === 0
+          ? "No objects found on the plate. Drag on the picture to measure."
+          : `${this.blobs.length} ${this.blobs.length === 1 ? "object" : "objects"} measured`,
+        3000,
+      );
+    } catch (error) {
+      console.error(error);
+      this.showHint("Could not look for objects", 3000);
+    } finally {
+      this.findingObjects = false;
+      this.updateControls();
+    }
   }
 
   /**
@@ -372,13 +428,11 @@ export class App {
       this.settings.gridOpacity = Number(opacity.value);
       void this.settingsStore.save(this.settings);
     });
-    for (const [id, key] of [["grid-visible", "gridVisible"], ["crosshair", "crosshair"], ["auto-measure", "autoMeasure"]] as const) {
+    for (const [id, key] of [["grid-visible", "gridVisible"], ["crosshair", "crosshair"]] as const) {
       const input = $<HTMLInputElement>(id);
       input.addEventListener("change", () => {
         this.settings[key] = input.checked;
         void this.settingsStore.save(this.settings);
-        // The objects are only looked for in the still picture.
-        if (key === "autoMeasure" && input.checked && this.appMode === "measure" && this.blobs.length === 0) void this.analyseStill();
       });
     }
   }
@@ -398,7 +452,6 @@ export class App {
     $<HTMLInputElement>("grid-opacity").value = String(this.settings.gridOpacity);
     $<HTMLInputElement>("grid-visible").checked = this.settings.gridVisible;
     $<HTMLInputElement>("crosshair").checked = this.settings.crosshair;
-    $<HTMLInputElement>("auto-measure").checked = this.settings.autoMeasure;
     $("grid-colours").querySelectorAll<HTMLButtonElement>("button").forEach((b, i) => {
       b.classList.toggle("active", GRID_COLOURS[i].rgb.join() === this.settings.gridColour.join());
     });
@@ -510,6 +563,7 @@ export class App {
     this.combination = null;
     this.stillKind = "other";
     this.sourceKind = "camera";
+    this.objectsShown = false;
     this.autoPhotoFrom = 0;
     this.source = { element: video, width: video.videoWidth || 1280, height: video.videoHeight || 720, version: 0, live: true };
     this.mode = "image";
@@ -543,6 +597,7 @@ export class App {
     this.combination = combination;
     this.stillKind = kind;
     this.sourceKind = "still";
+    this.objectsShown = false;
     this.detections.reset();
     this.source = { element: bitmap, width: bitmap.width, height: bitmap.height, version: this.stillVersion, live: false };
     this.mode = "image";
@@ -554,6 +609,7 @@ export class App {
   private async analyseStill(given?: Analysis): Promise<void> {
     if (!this.still) return;
     this.analysingStill = true;
+    this.updateControls();
     if (!given) this.showHint("Looking closely…", 1500);
     try {
       const analysis = given ?? (await this.vision.analyse(await createImageBitmap(this.still), this.analyseOptions(false)));
@@ -570,7 +626,7 @@ export class App {
               ? `Photo of ${this.still.width} × ${this.still.height} pixels. Drag to measure.`
               : this.stillKind === "frame"
                 ? `The sharpest picture of the video, ${this.still.width} × ${this.still.height} pixels. Drag to measure.`
-                : "Drag on the picture to measure",
+                : "Drag on the picture to measure, or press Auto measure",
           3500,
         );
       }
@@ -579,6 +635,7 @@ export class App {
       this.showHint("Could not read this picture", 3000);
     } finally {
       this.analysingStill = false;
+      this.updateControls();
     }
   }
 
@@ -611,8 +668,8 @@ export class App {
   }
 
   private analyseOptions(live: boolean) {
-    // Live, only the markers and the plate: the objects are looked for in the still picture.
-    const base = live ? { ...LIVE_OPTIONS, blobs: false } : { ...STILL_OPTIONS, blobs: this.settings.autoMeasure };
+    // Live, only the markers and the plate: the objects are looked for in the still picture, on request.
+    const base = live ? { ...LIVE_OPTIONS, blobs: false } : { ...STILL_OPTIONS, blobs: this.objectsShown };
     return { ...base, minMarkers: this.settings.minMarkers, printerScale: printerScale(this.settings) };
   }
 
@@ -1293,7 +1350,7 @@ export class App {
     const valid = this.appMode === "measure" && this.mapping !== null;
     const toScreen = (p: Xy) => plateToScreen(scene, p);
     const blobs: OverlayBlob[] =
-      valid && this.settings.autoMeasure
+      valid && this.objectsShown
         ? this.blobs.map((b, i) => {
             const age = t - b.since;
             const step = this.analysis?.blobStepMm ?? 0.1;

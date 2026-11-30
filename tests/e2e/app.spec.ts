@@ -22,13 +22,18 @@ const state = (page: Page) => page.evaluate(() => (window as unknown as { microm
 const pagePoint = (page: Page, x: number, y: number) =>
   page.evaluate(([x, y]) => (window as unknown as { micrometerio: { pagePointOf(x: number, y: number): { x: number; y: number } } }).micrometerio.pagePointOf(x, y), [x, y]);
 
-test("the seeds sample is measured automatically", async ({ page }) => {
+test("the seeds sample is measured automatically at the press of a button", async ({ page }) => {
   await page.goto("./");
   await page.click('#welcome [data-sample="sample-standard-80"]');
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
   await expect(page.locator("#quality")).toHaveAttribute("data-level", "green");
+  // Nothing measured by itself at first.
+  expect((await state(page)).blobs).toHaveLength(0);
+  await expect(page.locator("#find-objects")).toBeEnabled();
+  await page.click("#find-objects");
+  await expect(page.locator("#find-objects")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await state(page)).blobs.length, { timeout: 20_000 }).toBe(4);
   const s = await state(page);
-  expect(s.blobs).toHaveLength(4);
   const pumpkin = s.blobs.find((b) => Math.hypot(b.x + 9.5, b.y - 9.5) < 1)!;
   expect(pumpkin.length).toBeCloseTo(12, 0);
   expect(pumpkin.width!).toBeCloseTo(7, 0);
@@ -55,6 +60,9 @@ test("measures a distance by dragging a ruler between two points", async ({ page
 test("the skin spot sample: the ring plate and the spot", async ({ page }) => {
   await page.goto("./?sample=sample-ring-30");
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("ring-30");
+  await expect(page.locator("#find-objects")).toBeEnabled();
+  await page.click("#find-objects");
+  await expect.poll(async () => (await state(page)).blobs.length, { timeout: 20_000 }).toBeGreaterThan(0);
   const spot = (await state(page)).blobs.find((b) => b.length > 3)!;
   expect(spot.length).toBeCloseTo(4.8, 0);
   // The straight-down view, from the menu.
@@ -121,6 +129,8 @@ test("records with the camera until there are enough sharp pictures, combines th
   const s = await state(page);
   expect(s.combined).toBeGreaterThanOrEqual(16);
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+  await expect(page.locator("#find-objects")).toBeEnabled();
+  await page.click("#find-objects");
   await expect.poll(async () => (await state(page)).blobs.length, { timeout: 20_000 }).toBeGreaterThan(0);
   const download = page.waitForEvent("download");
   await page.click("#save");

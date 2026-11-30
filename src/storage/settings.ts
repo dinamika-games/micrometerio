@@ -16,7 +16,6 @@ export interface Settings {
   gridColour: [number, number, number];
   gridVisible: boolean;
   crosshair: boolean;
-  autoMeasure: boolean;
   /** Take a photo by itself as soon as every marker of the plate is seen (cameras that take photos). */
   autoPhoto: boolean;
   /** The flash of those photos. */
@@ -32,7 +31,6 @@ export const DEFAULT_SETTINGS: Settings = {
   gridColour: [80, 255, 214],
   gridVisible: true,
   crosshair: false,
-  autoMeasure: true,
   autoPhoto: true,
   flashMode: "auto",
 };

@@ -23,6 +23,8 @@ try {
     await page.click(`#welcome [data-sample="${sample}"], #menu-button`);
     if (await page.locator("#menu-sheet[open]").count()) await page.click(`#menu-sheet [data-sample="${sample}"]`);
     await page.waitForFunction(() => document.querySelector(".quality-text")?.textContent !== "No plate", null, { timeout: 120_000 });
+    await page.waitForFunction(() => !(document.getElementById("find-objects") as HTMLButtonElement).disabled);
+    await page.click("#find-objects");
     await page.waitForTimeout(2500);
     await page.screenshot({ path: `${out}/${sample}.png` });
     console.log(sample, await page.textContent(".quality-text"));

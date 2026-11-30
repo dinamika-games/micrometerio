@@ -88,7 +88,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .tool:disabled { opacity: .45; }
 /* The modes: only the buttons of the current one. */
 .app:not([data-mode="record"]) .record-only, .app:not([data-mode="measure"]) .measure-only { display: none; }
-.app[data-mode="measure"] .toolbar { grid-template-columns: repeat(3, 1fr); }
+.app[data-mode="measure"] .toolbar { grid-template-columns: repeat(4, 1fr); }
 #flash { grid-column: 1; }
 #flash.active { background: var(--sun); }
 #auto-photo { grid-column: 3; }
@@ -111,6 +111,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
   #flash { grid-column: 1; grid-row: 1; }
   #auto-photo { grid-column: 1; grid-row: 3; }
   .record-button { grid-column: 1; grid-row: 2; }
+  .app[data-mode="measure"] .toolbar { grid-template-rows: repeat(4, 1fr); }
   .tool { min-height: 0; }
   .topbar { padding: 4px 10px; }
 }
