@@ -1,0 +1,35 @@
+{
+ "title": "Seeds and reference shapes on the Standard plate",
+ "plate": "standard-80",
+ "synthetic": true,
+ "references": [
+  {
+   "name": "Round disc",
+   "x": 10,
+   "y": -9,
+   "length": 15,
+   "width": 15
+  },
+  {
+   "name": "Pumpkin seed",
+   "x": -9.5,
+   "y": 9.5,
+   "length": 12,
+   "width": 7
+  },
+  {
+   "name": "Sunflower seed",
+   "x": 9.5,
+   "y": 10.5,
+   "length": 9,
+   "width": 4.4
+  },
+  {
+   "name": "Lentil",
+   "x": 0.5,
+   "y": 1,
+   "length": 3,
+   "width": 2
+  }
+ ]
+}

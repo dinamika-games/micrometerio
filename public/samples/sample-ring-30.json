@@ -1,0 +1,21 @@
+{
+ "title": "A spot on the skin inside the 3 cm ring",
+ "plate": "ring-30",
+ "synthetic": true,
+ "references": [
+  {
+   "name": "Spot",
+   "x": 0.6,
+   "y": -0.5,
+   "length": 4.8,
+   "width": 3.6
+  },
+  {
+   "name": "Freckle",
+   "x": -2.6,
+   "y": 3.2,
+   "length": 1.2,
+   "width": 1.2
+  }
+ ]
+}
