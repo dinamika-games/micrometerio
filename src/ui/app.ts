@@ -120,6 +120,8 @@ export class App {
 
   // The automatic photo.
   private takingPhoto = false;
+  /** Where the automatic photo is, while it is taken (for the ring). */
+  private photoStep: { readonly attempt: number; readonly step: "focus" | "shoot" | "look" } | null = null;
   /** No automatic photo before this time, s (this.now()): after a photo that missed the plate. */
   private autoPhotoFrom = 0;
 
@@ -287,6 +289,7 @@ export class App {
     record.setAttribute("aria-label", this.recorder ? "Stop recording" : "Record");
     if (this.recorder === null && !this.combining) this.showRecordProgress(0);
     $("record-status").hidden = this.recorder === null || this.combining;
+    this.updatePhotoStatus();
     const objects = $<HTMLButtonElement>("find-objects");
     objects.classList.toggle("active", this.objectsShown);
     objects.setAttribute("aria-pressed", String(this.objectsShown));
@@ -895,13 +898,56 @@ export class App {
     await this.setStill(frame, "frame", null);
   }
 
-  /** What the live view still needs for the automatic photo, if anything. */
-  private autoPhotoHint(): string | null {
-    if (!this.autoPhotoArmed() || !this.mapping || !this.plate || !this.analysis) return null;
-    const seen = recognised(this.analysis);
-    const total = this.plate.markers.length;
+  /** Whether the ring of the automatic photo is shown: live, the automatic photo on, not recording. */
+  private photoStatusShown(): boolean {
+    return this.appMode === "record" && this.settings.autoPhoto && this.recorder === null && !this.combining;
+  }
+
+  /**
+   * The ring of the automatic photo: how far it is. Up to 60 % while the
+   * markers are read (the photo is taken when all are), then the steps of
+   * taking it: focusing, the photo, looking at it.
+   */
+  private updatePhotoStatus(): void {
+    const el = $("photo-status");
+    const shown = this.photoStatusShown();
+    if (el.hidden !== !shown) el.hidden = !shown;
+    if (!shown) return;
     const what = this.camera.canTakePhotos ? "photo" : "picture";
-    return seen < total ? `Show all the markers for the ${what} (${seen} of ${total})` : null;
+    let progress: number;
+    let count: string;
+    let detail: string;
+    const step = this.photoStep;
+    if (step !== null) {
+      const index = { focus: 0, shoot: 1, look: 2 }[step.step];
+      progress = 0.6 + (0.38 * (index + 1)) / 3;
+      count = { focus: "Focusing…", shoot: step.attempt === 0 ? "Click!" : "Once more…", look: "Looking…" }[step.step];
+      detail = step.step === "look" ? "Almost done" : "Hold still";
+    } else if (this.takingPhoto) {
+      progress = 0.98;
+      count = "Done!";
+      detail = "";
+    } else {
+      const total = this.plate?.markers.length ?? 0;
+      const seen = this.mapping && this.analysis && total > 0 ? Math.min(total, recognised(this.analysis)) : 0;
+      progress = total > 0 ? (0.6 * seen) / total : 0;
+      count = total > 0 && this.mapping ? `${seen} / ${total} markers` : "No plate yet";
+      const hint = this.quality.hints.find((h) => h !== "lens-uncalibrated");
+      detail = hint
+        ? HINT_TEXT[hint]
+        : seen < total
+          ? `Show all the markers for the ${what}`
+          : `All seen: taking the ${what}…`;
+    }
+    el.classList.toggle("busy", this.takingPhoto);
+    $("photo-progress").style.strokeDashoffset = String(100 * (1 - Math.max(0, Math.min(1, progress))));
+    if ($("photo-count").textContent !== count) $("photo-count").textContent = count;
+    if ($("photo-detail").textContent !== detail) $("photo-detail").textContent = detail;
+  }
+
+  private setPhotoStep(attempt: number, step: "focus" | "shoot" | "look"): void {
+    this.photoStep = { attempt, step };
+    this.updatePhotoStatus();
   }
 
   /**
@@ -922,15 +968,15 @@ export class App {
       for (let attempt = 0; attempt < AUTO_PHOTO_ATTEMPTS && wanted(); attempt++) {
         const video = this.camera.video;
         if (this.mapping && video.videoWidth > 0) {
-          this.showHint("Focusing on the plate…", 5000);
+          this.setPhotoStep(attempt, "focus");
           const centre = applyMat3(this.mapping.plateToImage, 0, 0);
           await this.camera.focusAt(centre.x / video.videoWidth, centre.y / video.videoHeight);
         }
         if (!wanted()) break;
-        this.showHint(attempt === 0 ? "Click! Hold still…" : "Once more, hold still…", 15_000);
+        this.setPhotoStep(attempt, "shoot");
         navigator.vibrate?.(30);
         const bitmap = await this.camera.takePhoto(flash);
-        this.showHint("Looking closely…", 15_000);
+        this.setPhotoStep(attempt, "look");
         const analysis = await this.vision.analyse(await createImageBitmap(bitmap), this.analyseOptions(false));
         const blur = edgeBlurMm(analysis);
         if (analysis.plateToImage !== null && (best === null || !(blur >= best.blur))) {
@@ -946,6 +992,7 @@ export class App {
       console.warn("The photo failed", error);
     } finally {
       this.takingPhoto = false;
+      this.photoStep = null;
     }
     if (!wanted()) {
       best?.bitmap.close();
@@ -1044,9 +1091,14 @@ export class App {
     q.querySelector(".quality-text")!.textContent = word;
     // Live and not recording: the most important tip (while recording, the status box shows it).
     if (this.appMode !== "record" || this.recorder || this.combining) return;
-    if (this.takingPhoto) return;
+    this.updatePhotoStatus();
+    // The automatic photo's ring shows the tips itself.
+    if (this.photoStatusShown()) {
+      if (performance.now() > this.hintUntil) $("hint").hidden = true;
+      return;
+    }
     const hint = this.quality.hints.find((h) => h !== "lens-uncalibrated");
-    const text = hint ? HINT_TEXT[hint] : this.autoPhotoHint();
+    const text = hint ? HINT_TEXT[hint] : null;
     if (text && performance.now() > this.hintUntil - 200) {
       const el = $("hint");
       if (el.textContent !== text || el.hidden) {

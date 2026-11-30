@@ -58,6 +58,16 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .record-status b { font-size: 1.5rem; font-weight: 900; line-height: 1.1; }
 .record-status small { font-weight: 700; opacity: .8; font-size: .85rem; text-align: center; }
 .record-status.enough { border-color: var(--green); }
+.photo-status { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 18px 8px 10px; border-radius: 18px; border: 3px solid rgba(64,230,204,0.9); background: rgba(18,24,28,0.88); color: #fff; box-shadow: 0 4px 0 rgba(0,0,0,0.4); max-width: min(92%, 26em); pointer-events: none; }
+.photo-status[hidden] { display: none; }
+.photo-ring { flex: none; width: 56px; height: 56px; transform: rotate(-90deg); }
+.photo-ring circle { fill: none; stroke-width: 11; }
+.photo-ring .track { stroke: rgba(255,255,255,0.18); }
+.photo-ring .progress { stroke: var(--green); stroke-dasharray: 100; stroke-dashoffset: 100; stroke-linecap: round; transition: stroke-dashoffset .35s ease-out; }
+.photo-status.busy .progress { stroke: var(--sun); }
+.photo-text { display: grid; }
+.photo-text b { font-size: 1.3rem; font-weight: 900; line-height: 1.15; }
+.photo-text small { font-weight: 700; opacity: .85; font-size: .85rem; }
 
 /* Welcome */
 .welcome { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: 16px; overflow: auto;

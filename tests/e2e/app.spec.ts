@@ -87,6 +87,9 @@ test("takes a photo by itself when every marker is seen, where the camera can ta
   test.skip(!(await state(page)).canTakePhotos, "This browser's camera cannot take photos (no ImageCapture)");
   await expect(page.locator("#auto-photo")).toBeVisible();
   await expect(page.locator("#auto-photo")).toHaveAttribute("aria-pressed", "true");
+  // A ring shows how far the photo is: the markers read, then taking it.
+  await expect(page.locator("#photo-status")).toBeVisible();
+  await expect(page.locator("#photo-count")).toHaveText(/markers|No plate|Focusing|Click|Looking|Done/);
   // No button pressed: the photo comes by itself, and is measured.
   await expect.poll(async () => (await state(page)).mode, { timeout: 90_000 }).toBe("measure");
   const s = await state(page);
@@ -146,6 +149,7 @@ test("stopping a recording right away keeps the camera running", async ({ page }
   await page.click("#start-camera");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
   await autoPhotoOff(page);
+  await expect(page.locator("#photo-status")).toBeHidden();
   await page.click("#record");
   await page.click("#record");
   await expect(page.locator("#hint")).toContainText("Not enough sharp pictures");
