@@ -11,6 +11,9 @@ interface State {
   recording: { good: number; target: number; analysed: number } | null;
   combining: boolean;
   combined: number;
+  takingPhoto: boolean;
+  canTakePhotos: boolean;
+  still: { kind: "photo" | "recording" | "other"; width: number; height: number } | null;
   blobs: { x: number; y: number; length: number; width: number | null }[];
   measurements: number[];
 }
@@ -61,12 +64,35 @@ test("the skin spot sample: the ring plate and the spot", async ({ page }) => {
   await expect(page.locator("#flat-view")).toContainText("Photo view");
 });
 
+/** Recording tests: no photo taken by itself in between. */
+async function autoPhotoOff(page: Page): Promise<void> {
+  const button = page.locator("#auto-photo");
+  if ((await button.isVisible()) && (await button.getAttribute("aria-pressed")) === "true") await button.click();
+}
+
+test("takes a photo by itself when every marker is seen, where the camera can take photos", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("./");
+  await page.click("#start-camera");
+  await expect.poll(async () => (await state(page)).mode).toBe("record");
+  test.skip(!(await state(page)).canTakePhotos, "This browser's camera cannot take photos (no ImageCapture)");
+  await expect(page.locator("#auto-photo")).toBeVisible();
+  await expect(page.locator("#auto-photo")).toHaveAttribute("aria-pressed", "true");
+  // No button pressed: the photo comes by itself, and is measured.
+  await expect.poll(async () => (await state(page)).mode, { timeout: 90_000 }).toBe("measure");
+  const s = await state(page);
+  expect(s.still?.kind).toBe("photo");
+  expect(s.combined).toBe(0);
+  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+});
+
 test("records with the camera until there are enough sharp pictures, combines them, measures and saves", async ({ page }) => {
   // Recording analyses many frames under a software GPU.
   test.setTimeout(180_000);
   await page.goto("./");
   await page.click("#start-camera");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
+  await autoPhotoOff(page);
   await expect.poll(async () => (await state(page)).plate, { timeout: 45_000 }).toBe("standard-80");
   // Live: no objects looked for, only the markers.
   expect((await state(page)).blobs).toHaveLength(0);
@@ -82,7 +108,7 @@ test("records with the camera until there are enough sharp pictures, combines th
   const download = page.waitForEvent("download");
   await page.click("#save");
   expect((await download).suggestedFilename()).toMatch(/^micrometerio-.*\.png$/);
-  // Back to recording.
+  // Back to the camera.
   await page.click("#record-again");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
 });
@@ -91,6 +117,7 @@ test("stopping a recording right away keeps the camera running", async ({ page }
   await page.goto("./");
   await page.click("#start-camera");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
+  await autoPhotoOff(page);
   await page.click("#record");
   await page.click("#record");
   await expect(page.locator("#hint")).toContainText("Not enough sharp pictures");

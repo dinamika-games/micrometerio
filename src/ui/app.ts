@@ -2,15 +2,18 @@
 // the controls. Two modes:
 //
 // * Record: the live camera, with only the markers it reads drawn on it.
-//   Recording collects sharp frames of the plate (src/recording) until there
-//   are enough, then combines them into one picture with much less noise.
+//   Where the camera can take photos, a photo at full resolution is taken by
+//   itself as soon as every marker of the plate is seen and the hand is
+//   steady: focused on the plate, with the flash as chosen. Recording (the
+//   big button) collects sharp frames of the plate (src/recording) until
+//   there are enough, then combines them into one picture with less noise.
 // * Measure: that picture (or a sample, or an opened photo), still, with the
 //   grid, the objects found on the plate and rulers dragged with a finger.
 //
 // All measuring happens in plate millimetres; the screen is only where
 // points are picked and results shown.
 
-import { Camera } from "../camera/camera.ts";
+import { Camera, type FlashMode } from "../camera/camera.ts";
 import { PLATES, plateById, plateSize, type PlateSpec } from "../calibration/plates.ts";
 import { PlaneMapping, applyMat3 } from "../geometry/homography.ts";
 import { platePoint, type PlatePoint } from "../geometry/types.ts";
@@ -39,6 +42,19 @@ const LOUPE_RADIUS_CSS = 70;
 const LOUPE_MAGNIFICATION = 3;
 /** Extra vision workers for recording (besides the main one), at most. */
 const MAX_HELPERS = 2;
+/** The automatic photo: only after the live view has run this long, seconds ... */
+const AUTO_PHOTO_ARM_S = 1.5;
+/** ... when this many analyses in a row saw every marker of the plate ... */
+const AUTO_PHOTO_STEADY_ANALYSES = 3;
+/** ... and the plate moved at most this much between analyses, mm. */
+const AUTO_PHOTO_STEADY_MM = 0.25;
+/** Photos taken at most before keeping the sharpest. */
+const AUTO_PHOTO_ATTEMPTS = 3;
+/** A photo is sharp enough when its edges are at most this much wider (in mm) than the live picture's. */
+const AUTO_PHOTO_SHARP_FACTOR = 1.25;
+/** Wait this long before trying again after a photo without the plate, seconds. */
+const AUTO_PHOTO_RETRY_S = 2;
+const FLASH_LABEL: Record<FlashMode, string> = { off: "Flash off", auto: "Flash auto", flash: "Flash on" };
 
 type AppMode = "welcome" | "record" | "measure";
 
@@ -59,6 +75,11 @@ type Drag =
   | { kind: "pan"; lastX: number; lastY: number }
   | { kind: "pinch"; distance: number; centre: Xy; zoom: number; anchor: Xy }
   | { kind: "point"; measurement: Measurement; index: number; created: boolean; moved: boolean };
+
+/** How sharp a picture is: the width of the marker edges on the plate, mm. */
+function edgeBlurMm(a: Analysis | null): number {
+  return a && a.plateToImage && Number.isFinite(a.edgeWidth) && a.pixelsPerMm > 0 ? a.edgeWidth / a.pixelsPerMm : NaN;
+}
 
 /** How the picture in measure mode was made. */
 interface Combination {
@@ -87,10 +108,19 @@ export class App {
   private still: ImageBitmap | null = null;
   private stillVersion = 0;
   private combination: Combination | null = null;
+  /** Where the still picture came from. */
+  private stillKind: "photo" | "recording" | "other" = "other";
 
   // Recording.
   private recorder: Recorder | null = null;
   private combining = false;
+  /** The torch was turned on for a recording (photo flash set to "on"). */
+  private torchForRecording = false;
+
+  // The automatic photo.
+  private takingPhoto = false;
+  private steadyAnalyses = 0;
+  private autoPhotoFrom = 0;
 
   // What the vision found.
   private analysis: Analysis | null = null;
@@ -191,6 +221,13 @@ export class App {
     $("record").addEventListener("click", () => void this.recordButton());
     $("record-again").addEventListener("click", () => void this.backToRecording());
     $("flash").addEventListener("click", () => void this.toggleFlash());
+    $("auto-photo").addEventListener("click", () => {
+      this.settings.autoPhoto = !this.settings.autoPhoto;
+      void this.settingsStore.save(this.settings);
+      this.steadyAnalyses = 0;
+      this.showHint(this.settings.autoPhoto ? "A photo is taken by itself when every marker is seen" : "Automatic photo off: press the button to record", 2500);
+      this.updateControls();
+    });
     $("save").addEventListener("click", () => void this.exportPicture());
     $("flat-view").addEventListener("click", () => {
       ($("menu-sheet") as HTMLDialogElement).close();
@@ -220,20 +257,43 @@ export class App {
   private updateControls(): void {
     this.app.dataset.mode = this.appMode;
     $("welcome").hidden = this.appMode !== "welcome";
+    const live = this.appMode === "record";
     const flash = $<HTMLButtonElement>("flash");
-    flash.hidden = !(this.appMode === "record" && this.camera.hasTorch);
-    flash.classList.toggle("active", this.camera.torch);
+    const photoFlash = this.photoFlash();
+    flash.hidden = !(live && (photoFlash !== null || this.camera.hasTorch));
+    flash.classList.toggle("active", photoFlash !== null ? photoFlash !== "off" : this.camera.torch);
+    const flashLabel = photoFlash !== null ? FLASH_LABEL[photoFlash] : "Flash";
+    if (flash.querySelector("span")!.textContent !== flashLabel) flash.querySelector("span")!.textContent = flashLabel;
+    const autoPhoto = $<HTMLButtonElement>("auto-photo");
+    autoPhoto.hidden = !(live && this.camera.canTakePhotos);
+    autoPhoto.classList.toggle("active", this.settings.autoPhoto);
+    autoPhoto.disabled = this.recorder !== null || this.combining || this.takingPhoto;
+    autoPhoto.setAttribute("aria-pressed", String(this.settings.autoPhoto));
     const record = $<HTMLButtonElement>("record");
     record.classList.toggle("recording", this.recorder !== null);
-    record.classList.toggle("combining", this.combining);
-    record.disabled = this.combining;
+    record.classList.toggle("combining", this.combining || this.takingPhoto);
+    record.disabled = this.combining || this.takingPhoto;
     record.setAttribute("aria-label", this.recorder ? "Stop recording" : "Record");
     if (this.recorder === null && !this.combining) this.showRecordProgress(0);
     $("record-status").hidden = this.recorder === null || this.combining;
   }
 
+  /** The flash of the photos, where the camera has one; null otherwise (then the button is the torch). */
+  private photoFlash(): FlashMode | null {
+    const modes = this.camera.canTakePhotos ? this.camera.flashModes : [];
+    if (modes.length < 2) return null;
+    return modes.includes(this.settings.flashMode) ? this.settings.flashMode : "off";
+  }
+
   private async toggleFlash(): Promise<void> {
-    await this.camera.setTorch(!this.camera.torch);
+    const current = this.photoFlash();
+    if (current !== null) {
+      const modes = this.camera.flashModes;
+      this.settings.flashMode = modes[(modes.indexOf(current) + 1) % modes.length];
+      void this.settingsStore.save(this.settings);
+    } else {
+      await this.camera.setTorch(!this.camera.torch);
+    }
     this.updateControls();
   }
 
@@ -439,7 +499,10 @@ export class App {
     this.still?.close();
     this.still = null;
     this.combination = null;
+    this.stillKind = "other";
     this.sourceKind = "camera";
+    this.steadyAnalyses = 0;
+    this.autoPhotoFrom = this.now() + AUTO_PHOTO_ARM_S;
     this.source = { element: video, width: video.videoWidth || 1280, height: video.videoHeight || 720, version: 0, live: true };
     this.mode = "image";
     this.resetView();
@@ -464,27 +527,28 @@ export class App {
   }
 
   /** Measure mode: a still picture. */
-  private async setStill(bitmap: ImageBitmap, combination: Combination | null): Promise<void> {
+  /** `analysis`: of this very picture, when it has been analysed already. */
+  private async setStill(bitmap: ImageBitmap, kind: "photo" | "recording" | "other", combination: Combination | null, analysis?: Analysis): Promise<void> {
     if (this.still && this.still !== bitmap) this.still.close();
     this.still = bitmap;
     this.stillVersion++;
     this.combination = combination;
+    this.stillKind = kind;
     this.sourceKind = "still";
     this.detections.reset();
     this.source = { element: bitmap, width: bitmap.width, height: bitmap.height, version: this.stillVersion, live: false };
     this.mode = "image";
     this.resetView();
     this.updateControls();
-    await this.analyseStill();
+    await this.analyseStill(analysis);
   }
 
-  private async analyseStill(): Promise<void> {
+  private async analyseStill(given?: Analysis): Promise<void> {
     if (!this.still) return;
     this.analysingStill = true;
-    this.showHint("Looking closely…", 1500);
+    if (!given) this.showHint("Looking closely…", 1500);
     try {
-      const copy = await createImageBitmap(this.still);
-      const analysis = await this.vision.analyse(copy, this.analyseOptions(false));
+      const analysis = given ?? (await this.vision.analyse(await createImageBitmap(this.still), this.analyseOptions(false)));
       this.applyAnalysis(analysis, false);
       if (!this.mapping) this.showHint("No plate found in this picture", 3000);
       else {
@@ -494,7 +558,9 @@ export class App {
         this.showHint(
           this.combination
             ? `${this.combination.frames} pictures combined: ${this.combination.noiseReduction.toFixed(1)}× less noise. Drag to measure.`
-            : "Drag on the picture to measure",
+            : this.stillKind === "photo"
+              ? `Photo of ${this.still.width} × ${this.still.height} pixels. Drag to measure.`
+              : "Drag on the picture to measure",
           3500,
         );
       }
@@ -514,7 +580,7 @@ export class App {
       this.cancelRecording();
       this.camera.stop();
       this.measurements = [];
-      await this.setStill(bitmap, null);
+      await this.setStill(bitmap, "other", null);
     } catch (error) {
       console.error(error);
       this.showHint("The sample could not be loaded", 3000);
@@ -527,7 +593,7 @@ export class App {
       this.cancelRecording();
       this.camera.stop();
       this.measurements = [];
-      await this.setStill(bitmap, null);
+      await this.setStill(bitmap, "other", null);
     } catch (error) {
       console.error(error);
       this.showHint("This file is not a picture I can open", 3000);
@@ -542,14 +608,16 @@ export class App {
 
   /** Live analysis while not recording: the markers and the quality light. */
   private pumpCamera(): void {
-    if (this.sourceKind !== "camera" || this.recorder || this.combining || this.vision.busy || this.analysingStill) return;
+    if (this.sourceKind !== "camera" || this.recorder || this.combining || this.takingPhoto || this.vision.busy || this.analysingStill) return;
     const video = this.camera.video;
     if (video.readyState < 2 || video.videoWidth === 0) return;
     this.followVideoSize();
     void createImageBitmap(video)
       .then((bitmap) => this.vision.analyse(bitmap, this.analyseOptions(true)))
       .then((analysis) => {
-        if (this.sourceKind === "camera") this.applyAnalysis(analysis, true);
+        if (this.sourceKind !== "camera" || this.takingPhoto) return;
+        this.applyAnalysis(analysis, true);
+        this.considerAutoPhoto(analysis);
       })
       .catch(() => undefined);
   }
@@ -589,6 +657,11 @@ export class App {
   }
 
   private startRecording(): void {
+    // The photo flash set to "on": the torch lights the recording.
+    if (this.photoFlash() === "flash" && this.camera.hasTorch && !this.camera.torch) {
+      this.torchForRecording = true;
+      void this.camera.setTorch(true);
+    }
     this.recorder = new Recorder(this.recordingClients(), () => this.analyseOptions(true), (analysis) => {
       if (this.sourceKind === "camera") this.applyAnalysis(analysis, true);
     });
@@ -601,7 +674,14 @@ export class App {
   private cancelRecording(): void {
     this.recorder?.cancel();
     this.recorder = null;
+    this.torchOffAfterRecording();
     this.updateControls();
+  }
+
+  private torchOffAfterRecording(): void {
+    if (!this.torchForRecording) return;
+    this.torchForRecording = false;
+    void this.camera.setTorch(false);
   }
 
   /** Every animation frame while recording: feed the workers, show the progress, stop when done. */
@@ -648,6 +728,7 @@ export class App {
       return;
     }
     this.combining = true;
+    this.torchOffAfterRecording();
     this.updateControls();
     const frames = recorder.frames;
     navigator.vibrate?.([60, 60, 140]);
@@ -662,13 +743,112 @@ export class App {
       const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(fused.data.buffer as ArrayBuffer), fused.width, fused.height));
       this.recorder = null;
       this.combining = false;
-      await this.setStill(bitmap, { frames: fused.frames, noiseReduction: fused.noiseReduction });
+      await this.setStill(bitmap, "recording", { frames: fused.frames, noiseReduction: fused.noiseReduction });
     } catch (error) {
       console.error(error);
       this.showHint("The pictures could not be combined. Try again.", 4000);
     } finally {
       this.recorder = null;
       this.combining = false;
+      this.updateControls();
+    }
+  }
+
+  // endregion
+
+  // region Automatic photo
+
+  /** Whether the live view may take a photo by itself now (all but the markers). */
+  private autoPhotoArmed(): boolean {
+    return (
+      this.appMode === "record" &&
+      this.settings.autoPhoto &&
+      this.camera.canTakePhotos &&
+      this.recorder === null &&
+      !this.combining &&
+      !this.takingPhoto &&
+      this.now() >= this.autoPhotoFrom
+    );
+  }
+
+  /** After every live analysis: every marker seen, steadily, a few times in a row takes the photo. */
+  private considerAutoPhoto(analysis: Analysis): void {
+    const plate = this.plate;
+    const all =
+      this.autoPhotoArmed() &&
+      plate !== null &&
+      analysis.plateId === plate.id &&
+      analysis.plateToImage !== null &&
+      analysis.markers.filter((m) => m.inlier === true).length >= plate.markers.length;
+    const steady = Number.isFinite(this.jitterMm) && this.jitterMm <= AUTO_PHOTO_STEADY_MM;
+    this.steadyAnalyses = all && steady ? this.steadyAnalyses + 1 : 0;
+    if (this.steadyAnalyses >= AUTO_PHOTO_STEADY_ANALYSES) void this.takeAutoPhoto();
+  }
+
+  /** What the live view still needs for the automatic photo, if anything. */
+  private autoPhotoHint(): string | null {
+    if (!this.autoPhotoArmed() || !this.mapping || !this.plate || !this.analysis) return null;
+    const seen = this.analysis.markers.filter((m) => m.inlier === true).length;
+    const total = this.plate.markers.length;
+    if (seen < total) return `Show all the markers for the photo (${seen} of ${total})`;
+    return "All markers seen: hold still for the photo";
+  }
+
+  /**
+   * Focus on the plate, take photos at full resolution (up to a few, until
+   * one is about as sharp as the live picture), keep the sharpest with the
+   * plate and measure it.
+   */
+  private async takeAutoPhoto(): Promise<void> {
+    if (this.takingPhoto) return;
+    this.takingPhoto = true;
+    this.steadyAnalyses = 0;
+    this.updateControls();
+    const wanted = () => this.appMode === "record" && this.recorder === null && this.camera.active;
+    const liveBlur = edgeBlurMm(this.analysis);
+    const flash = this.photoFlash() ?? "off";
+    let best: { bitmap: ImageBitmap; analysis: Analysis; blur: number } | null = null;
+    try {
+      for (let attempt = 0; attempt < AUTO_PHOTO_ATTEMPTS && wanted(); attempt++) {
+        const video = this.camera.video;
+        if (this.mapping && video.videoWidth > 0) {
+          this.showHint("Focusing on the plate…", 5000);
+          const centre = applyMat3(this.mapping.plateToImage, 0, 0);
+          await this.camera.focusAt(centre.x / video.videoWidth, centre.y / video.videoHeight);
+        }
+        if (!wanted()) break;
+        this.showHint(attempt === 0 ? "Click! Hold still…" : "Once more, hold still…", 15_000);
+        navigator.vibrate?.(30);
+        const bitmap = await this.camera.takePhoto(flash);
+        this.showHint("Looking closely…", 15_000);
+        const analysis = await this.vision.analyse(await createImageBitmap(bitmap), this.analyseOptions(false));
+        const blur = edgeBlurMm(analysis);
+        if (analysis.plateToImage !== null && (best === null || !(blur >= best.blur))) {
+          best?.bitmap.close();
+          best = { bitmap, analysis, blur };
+        } else {
+          bitmap.close();
+        }
+        // Sharp enough (or no way to tell): done.
+        if (best !== null && !(best.blur > AUTO_PHOTO_SHARP_FACTOR * liveBlur)) break;
+      }
+    } catch (error) {
+      console.warn("The photo failed", error);
+    } finally {
+      this.takingPhoto = false;
+    }
+    if (!wanted()) {
+      best?.bitmap.close();
+      this.updateControls();
+      return;
+    }
+    if (best !== null) {
+      navigator.vibrate?.([60, 60, 140]);
+      this.measurements = [];
+      await this.setStill(best.bitmap, "photo", null, best.analysis);
+    } else {
+      this.autoPhotoFrom = this.now() + AUTO_PHOTO_RETRY_S;
+      this.showHint("The photo missed the plate. Hold still over it: trying again.", 3000);
       this.updateControls();
     }
   }
@@ -754,14 +934,16 @@ export class App {
     q.querySelector(".quality-text")!.textContent = word;
     // Live and not recording: the most important tip (while recording, the status box shows it).
     if (this.appMode !== "record" || this.recorder || this.combining) return;
+    if (this.takingPhoto) return;
     const hint = this.quality.hints.find((h) => h !== "lens-uncalibrated");
-    if (hint && performance.now() > this.hintUntil - 200) {
+    const text = hint ? HINT_TEXT[hint] : this.autoPhotoHint();
+    if (text && performance.now() > this.hintUntil - 200) {
       const el = $("hint");
-      if (el.textContent !== HINT_TEXT[hint] || el.hidden) {
-        el.textContent = HINT_TEXT[hint];
+      if (el.textContent !== text || el.hidden) {
+        el.textContent = text;
         el.hidden = false;
       }
-    } else if (!hint && performance.now() > this.hintUntil) {
+    } else if (!text && performance.now() > this.hintUntil) {
       $("hint").hidden = true;
     }
   }
@@ -1157,6 +1339,9 @@ export class App {
       recording: recording ? { good: recording.good, target: recording.target, analysed: recording.analysed } : null,
       combining: this.combining,
       combined: this.combination?.frames ?? 0,
+      takingPhoto: this.takingPhoto,
+      canTakePhotos: this.camera.canTakePhotos,
+      still: this.sourceKind === "still" ? { kind: this.stillKind, width: this.source?.width ?? 0, height: this.source?.height ?? 0 } : null,
       blobs: this.blobs.map((b) => ({ x: b.data.centroid.x, y: b.data.centroid.y, length: b.data.length.length, width: b.data.width?.length ?? null })),
       measurements: this.measurements.filter((m) => m.points.length === 2).map((m) => Math.hypot(m.points[1].x - m.points[0].x, m.points[1].y - m.points[0].y)),
       rect: { left: rect.left, top: rect.top },
@@ -1245,7 +1430,7 @@ export class App {
     const stamp = `${date.toISOString().slice(0, 10)} ${date.toTimeString().slice(0, 5)}`;
     const quality = this.mapping ? { green: "good", yellow: "careful", red: "poor" }[this.quality.level] : "no plate";
     const plate = this.plate && this.mapping ? this.plate.id : "no plate";
-    const combined = this.combination ? ` · ${this.combination.frames} pictures combined` : "";
+    const combined = this.combination ? ` · ${this.combination.frames} pictures combined` : this.stillKind === "photo" ? " · photo" : "";
     const values = this.measurements
       .filter((m) => m.points.length === 2)
       .map((m) => formatLength(Math.hypot(m.points[1].x - m.points[0].x, m.points[1].y - m.points[0].y)).text);

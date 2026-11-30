@@ -89,6 +89,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .app[data-mode="measure"] .toolbar { grid-template-columns: repeat(3, 1fr); }
 #flash { grid-column: 1; }
 #flash.active { background: var(--sun); }
+#auto-photo { grid-column: 3; }
 /* The record button: a big red dot in a ring that fills with sharp pictures; a square while recording. */
 .record-button { grid-column: 2; position: relative; width: 84px; height: 84px; border-radius: 50%; border: 0; padding: 0; background: var(--night); cursor: pointer; box-shadow: 0 4px 0 var(--ink); display: grid; place-items: center; }
 .record-button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
@@ -106,6 +107,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
   .app { grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; grid-template-areas: "top tools" "stage tools"; }
   .toolbar, .app[data-mode="measure"] .toolbar { grid-template-columns: 1fr; grid-template-rows: 1fr auto 1fr; grid-auto-flow: row; width: 108px; justify-items: center; }
   #flash { grid-column: 1; grid-row: 1; }
+  #auto-photo { grid-column: 1; grid-row: 3; }
   .record-button { grid-column: 1; grid-row: 2; }
   .tool { min-height: 0; }
   .topbar { padding: 4px 10px; }

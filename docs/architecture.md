@@ -10,7 +10,8 @@ src/
 ├── recording/     a recording: frames chosen (selection), resampled into the reference picture
 │                  (warp, frame), combined into one picture with less noise (fuse); the recorder.
 ├── workers/       analyse.ts (the whole analysis, pure), the Web Worker and its client.
-├── camera/        getUserMedia, torch, autofocus, camera switching.
+├── camera/        getUserMedia, torch, autofocus, camera switching; full-resolution photos (ImageCapture),
+│                  focus on a point, photo flash.
 ├── rendering/     the picture layer (WebGPU shader, Canvas 2D fallback) and the overlay (labels, lines).
 ├── storage/       settings in IndexedDB.
 ├── ui/            the app (state, gestures, sheets) and styles.
@@ -86,6 +87,34 @@ the combined picture is analysed like any photo (markers, pose, objects) ──�
 `tests/integration/recording.test.ts` runs this on a shaking virtual camera:
 3.3× less noise on the paper with 12 frames, edges as sharp, every reference
 object within 0.07 mm.
+
+## Automatic photo
+
+Where the browser can take photos (`ImageCapture`, Chrome on Android), the
+live view does not need the record button:
+
+```text
+live analysis: plate found, every marker of the plate an inlier,
+   plate moved ≤ 0.25 mm since the last analysis; 3 in a row
+   (and the live view running for ≥ 1.5 s, not recording)
+   │
+   ▼
+focus: pointsOfInterest = the plate centre, focusMode single-shot (where offered), 0.7 s
+   │
+   ▼
+takePhoto: imageWidth/imageHeight = the largest offered (≤ 8192 px a side, the WebGPU texture limit),
+   fillLightMode = off / auto / flash (the Flash button, where the camera has one)
+   │
+   ▼
+analysed like any photo; edge blur in mm = edge width / px per mm
+   ≤ 1.25 × the live picture's: keep it; else up to 3 photos, the sharpest with the plate
+   │  no plate in any: back to the live view, again after 2 s
+   ▼
+measure mode
+```
+
+Without `ImageCapture` (Safari, Firefox) the Auto photo button is hidden and
+recording is the only way.
 
 ## Rendering
 

@@ -1,6 +1,7 @@
 // The settings the children (or their parents) can change; kept on the device.
 
 import type { PrinterScale } from "../calibration/plates.ts";
+import type { FlashMode } from "../camera/camera.ts";
 import { KeyValueStore } from "./store.ts";
 
 export type GridChoice = "auto" | number;
@@ -16,6 +17,10 @@ export interface Settings {
   gridVisible: boolean;
   crosshair: boolean;
   autoMeasure: boolean;
+  /** Take a photo by itself as soon as every marker of the plate is seen (cameras that take photos). */
+  autoPhoto: boolean;
+  /** The flash of those photos. */
+  flashMode: FlashMode;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,6 +33,8 @@ export const DEFAULT_SETTINGS: Settings = {
   gridVisible: true,
   crosshair: false,
   autoMeasure: true,
+  autoPhoto: true,
+  flashMode: "auto",
 };
 
 export const GRID_COLOURS: readonly { name: string; rgb: [number, number, number] }[] = [
