@@ -67,6 +67,7 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .welcome h1 { margin: 0; font-size: clamp(1.4rem, 5vw, 1.9rem); line-height: 1.15; font-weight: 900; }
 .welcome p { margin: 0; }
 .welcome-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.welcome-row .big-button { white-space: nowrap; padding-inline: 10px; }
 /* Nothing to do in the toolbar before a camera or a picture: give its room to the welcome. */
 .app[data-mode="welcome"] .toolbar { display: none; }
 
