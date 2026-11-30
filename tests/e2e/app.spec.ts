@@ -86,7 +86,7 @@ test("takes a photo by itself when every marker is seen, where the camera can ta
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
 });
 
-test("without photos, takes the sharpest video frame by itself once every marker was held steadily", async ({ page }) => {
+test("without photos, takes the video frame by itself as soon as every marker is read", async ({ page }) => {
   test.setTimeout(120_000);
   // A browser without ImageCapture (like Safari or Firefox).
   await page.addInitScript(() => delete (window as unknown as { ImageCapture?: unknown }).ImageCapture);
@@ -95,7 +95,7 @@ test("without photos, takes the sharpest video frame by itself once every marker
   await expect.poll(async () => (await state(page)).mode).toBe("record");
   expect((await state(page)).canTakePhotos).toBe(false);
   await expect(page.locator("#auto-photo")).toHaveAttribute("aria-pressed", "true");
-  // No button pressed: the ring fills while the markers are held, then the picture is measured.
+  // No button pressed: as soon as every marker is read, that frame is measured.
   await expect.poll(async () => (await state(page)).mode, { timeout: 90_000 }).toBe("measure");
   const s = await state(page);
   expect(s.still?.kind).toBe("frame");

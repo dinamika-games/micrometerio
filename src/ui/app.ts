@@ -2,14 +2,12 @@
 // the controls. Two modes:
 //
 // * Record: the live camera, with only the markers it reads drawn on it.
-//   Where the camera can take photos, a photo at full resolution is taken by
-//   itself as soon as every marker of the plate is seen and the hand is
-//   steady: focused on the plate, with the flash as chosen. Recording (the
-//   big button) collects sharp frames of the plate (src/recording) until
-//   there are enough, then combines them into one picture with less noise.
-//   Without photos (Safari, Firefox), the ring around the record button fills
-//   while every marker is held steadily, and then the sharpest video frame of
-//   that hold is taken as the picture.
+//   As soon as every marker of the plate is read, the picture is taken by
+//   itself: where the camera can take photos, a photo at full resolution,
+//   focused on the plate, with the flash as chosen; without photos (Safari,
+//   Firefox), that very video frame. Recording (the big button) collects
+//   sharp frames of the plate (src/recording) until there are enough, then
+//   combines them into one picture with less noise.
 // * Measure: that picture (or a sample, or an opened photo), still, with the
 //   grid, the objects found on the plate and rulers dragged with a finger.
 //
@@ -45,20 +43,10 @@ const LOUPE_RADIUS_CSS = 70;
 const LOUPE_MAGNIFICATION = 3;
 /** Extra vision workers for recording (besides the main one), at most. */
 const MAX_HELPERS = 2;
-/** The automatic photo: only after the live view has run this long, seconds ... */
-const AUTO_PHOTO_ARM_S = 1.5;
-/** ... when this many analyses in a row saw every marker of the plate ... */
-const AUTO_PHOTO_STEADY_ANALYSES = 3;
-/** ... and the plate moved at most this much between analyses, mm. */
-const AUTO_PHOTO_STEADY_MM = 0.25;
 /** Photos taken at most before keeping the sharpest. */
 const AUTO_PHOTO_ATTEMPTS = 3;
 /** A photo is sharp enough when its edges are at most this much wider (in mm) than the live picture's. */
 const AUTO_PHOTO_SHARP_FACTOR = 1.25;
-/** Without photos, a video frame is taken after every marker was seen steadily this long, seconds ... */
-const AUTO_FRAME_HOLD_S = 1.5;
-/** ... and in at least this many analyses. */
-const AUTO_FRAME_STEADY_ANALYSES = 4;
 /** Wait this long before trying again after a photo without the plate, seconds. */
 const AUTO_PHOTO_RETRY_S = 2;
 const FLASH_LABEL: Record<FlashMode, string> = { off: "Flash off", auto: "Flash auto", flash: "Flash on" };
@@ -88,6 +76,11 @@ type Drag =
 /** How sharp a picture is: the width of the marker edges on the plate, mm. */
 function edgeBlurMm(a: Analysis | null): number {
   return a && a.plateToImage && Number.isFinite(a.edgeWidth) && a.pixelsPerMm > 0 ? a.edgeWidth / a.pixelsPerMm : NaN;
+}
+
+/** How many markers of the plate were read (whether they agree with the fit or not). */
+function recognised(a: Analysis): number {
+  return new Set(a.markers.filter((m) => m.inlier !== null).map((m) => m.id)).size;
 }
 
 /** How the picture in measure mode was made. */
@@ -123,16 +116,10 @@ export class App {
   // Recording.
   private recorder: Recorder | null = null;
   private combining = false;
-  /** The torch was turned on for a recording (photo flash set to "on"). */
-  private torchForRecording = false;
 
   // The automatic photo.
   private takingPhoto = false;
-  private steadyAnalyses = 0;
-  /** When the current streak of steady analyses began, s (this.now()). */
-  private steadySince = 0;
-  /** Without photos: the sharpest video frame of the current streak, and its edge blur in mm. */
-  private heldFrame: { bitmap: ImageBitmap; blur: number } | null = null;
+  /** No automatic photo before this time, s (this.now()): after a photo that missed the plate. */
   private autoPhotoFrom = 0;
 
   // What the vision found.
@@ -237,7 +224,6 @@ export class App {
     $("auto-photo").addEventListener("click", () => {
       this.settings.autoPhoto = !this.settings.autoPhoto;
       void this.settingsStore.save(this.settings);
-      this.resetHold();
       this.showHint(
         this.settings.autoPhoto ? `A ${this.camera.canTakePhotos ? "photo" : "picture"} is taken by itself when every marker is seen` : "Automatic photo off: press the button to record",
         2500,
@@ -290,12 +276,18 @@ export class App {
     record.classList.toggle("combining", this.combining || this.takingPhoto);
     record.disabled = this.combining || this.takingPhoto;
     record.setAttribute("aria-label", this.recorder ? "Stop recording" : "Record");
-    if (this.recorder === null && !this.combining) this.showRecordProgress(this.holdProgress());
+    if (this.recorder === null && !this.combining) this.showRecordProgress(0);
     $("record-status").hidden = this.recorder === null || this.combining;
   }
 
-  /** The flash of the photos, where the camera has one; null otherwise (then the button is the torch). */
+  /**
+   * The flash of the photos, where the camera has one but no torch; null
+   * otherwise. With a torch the button turns the light on and off: it is
+   * seen at once, helps reading the markers, and lights the photo too
+   * (the photo flash of many Android cameras does nothing in the browser).
+   */
   private photoFlash(): FlashMode | null {
+    if (this.camera.hasTorch) return null;
     const modes = this.camera.canTakePhotos ? this.camera.flashModes : [];
     if (modes.length < 2) return null;
     return modes.includes(this.settings.flashMode) ? this.settings.flashMode : "off";
@@ -308,7 +300,8 @@ export class App {
       this.settings.flashMode = modes[(modes.indexOf(current) + 1) % modes.length];
       void this.settingsStore.save(this.settings);
     } else {
-      await this.camera.setTorch(!this.camera.torch);
+      const want = !this.camera.torch;
+      if ((await this.camera.setTorch(want)) !== want) this.showHint("The light could not be switched", 2500);
     }
     this.updateControls();
   }
@@ -517,8 +510,7 @@ export class App {
     this.combination = null;
     this.stillKind = "other";
     this.sourceKind = "camera";
-    this.resetHold();
-    this.autoPhotoFrom = this.now() + AUTO_PHOTO_ARM_S;
+    this.autoPhotoFrom = 0;
     this.source = { element: video, width: video.videoWidth || 1280, height: video.videoHeight || 720, version: 0, live: true };
     this.mode = "image";
     this.resetView();
@@ -545,7 +537,6 @@ export class App {
   /** Measure mode: a still picture. */
   /** `analysis`: of this very picture, when it has been analysed already. */
   private async setStill(bitmap: ImageBitmap, kind: StillKind, combination: Combination | null, analysis?: Analysis): Promise<void> {
-    this.resetHold();
     if (this.still && this.still !== bitmap) this.still.close();
     this.still = bitmap;
     this.stillVersion++;
@@ -684,12 +675,6 @@ export class App {
   }
 
   private startRecording(): void {
-    this.resetHold();
-    // The photo flash set to "on": the torch lights the recording.
-    if (this.photoFlash() === "flash" && this.camera.hasTorch && !this.camera.torch) {
-      this.torchForRecording = true;
-      void this.camera.setTorch(true);
-    }
     this.recorder = new Recorder(this.recordingClients(), () => this.analyseOptions(true), (analysis) => {
       if (this.sourceKind === "camera") this.applyAnalysis(analysis, true);
     });
@@ -702,14 +687,7 @@ export class App {
   private cancelRecording(): void {
     this.recorder?.cancel();
     this.recorder = null;
-    this.torchOffAfterRecording();
     this.updateControls();
-  }
-
-  private torchOffAfterRecording(): void {
-    if (!this.torchForRecording) return;
-    this.torchForRecording = false;
-    void this.camera.setTorch(false);
   }
 
   /** Every animation frame while recording: feed the workers, show the progress, stop when done. */
@@ -756,7 +734,6 @@ export class App {
       return;
     }
     this.combining = true;
-    this.torchOffAfterRecording();
     this.updateControls();
     const frames = recorder.frames;
     navigator.vibrate?.([60, 60, 140]);
@@ -799,10 +776,10 @@ export class App {
   }
 
   /**
-   * After every live analysis: every marker seen, steadily, a few times in a
-   * row takes the photo; without photos, held long enough takes the sharpest
-   * video frame of the hold (`frame`: a copy of the analysed frame, taken
-   * over, or null).
+   * After every live analysis: as soon as every marker of the plate is read
+   * (agreeing with the fit or not: the picture is fitted again), the photo
+   * is taken; without photos, that very video frame (`frame`: a
+   * copy of the analysed frame, taken over, or null) becomes the picture.
    */
   private considerAutoPhoto(analysis: Analysis, frame: ImageBitmap | null = null): void {
     const plate = this.plate;
@@ -811,67 +788,33 @@ export class App {
       plate !== null &&
       analysis.plateId === plate.id &&
       analysis.plateToImage !== null &&
-      analysis.markers.filter((m) => m.inlier === true).length >= plate.markers.length;
-    const steady = Number.isFinite(this.jitterMm) && this.jitterMm <= AUTO_PHOTO_STEADY_MM;
-    if (!(all && steady)) {
+      recognised(analysis) >= plate.markers.length;
+    if (!all) {
       frame?.close();
-      this.resetHold();
       return;
     }
-    if (this.steadyAnalyses === 0) this.steadySince = this.now();
-    this.steadyAnalyses++;
-    if (frame !== null) {
-      const blur = edgeBlurMm(analysis);
-      if (this.heldFrame === null || blur < this.heldFrame.blur || !Number.isFinite(this.heldFrame.blur)) {
-        this.heldFrame?.bitmap.close();
-        this.heldFrame = { bitmap: frame, blur };
-      } else {
-        frame.close();
-      }
+    if (this.camera.canTakePhotos) {
+      frame?.close();
+      void this.takeAutoPhoto();
+    } else if (frame !== null) {
+      void this.takeVideoFrame(frame);
     }
-    const progress = this.holdProgress();
-    if (this.recorder === null && !this.combining) this.showRecordProgress(progress);
-    if (progress < 1) return;
-    if (this.camera.canTakePhotos) void this.takeAutoPhoto();
-    else void this.takeVideoFrame();
   }
 
-  /** How far the steady hold is towards the automatic photo or picture, 0–1. */
-  private holdProgress(): number {
-    if (this.steadyAnalyses === 0) return 0;
-    if (this.camera.canTakePhotos) return Math.min(1, this.steadyAnalyses / AUTO_PHOTO_STEADY_ANALYSES);
-    const held = this.now() - this.steadySince;
-    return Math.min(1, this.steadyAnalyses / AUTO_FRAME_STEADY_ANALYSES, held / AUTO_FRAME_HOLD_S);
-  }
-
-  /** The steady hold broke off (or is used up): start over, without a ring. */
-  private resetHold(): void {
-    const had = this.steadyAnalyses > 0;
-    this.steadyAnalyses = 0;
-    this.heldFrame?.bitmap.close();
-    this.heldFrame = null;
-    if (had && this.recorder === null && !this.combining) this.showRecordProgress(0);
-  }
-
-  /** Without photos: the sharpest video frame of the hold becomes the picture to measure. */
-  private async takeVideoFrame(): Promise<void> {
-    const held = this.heldFrame;
-    this.heldFrame = null;
-    this.resetHold();
-    if (held === null) return;
+  /** Without photos: the video frame where every marker was read becomes the picture to measure. */
+  private async takeVideoFrame(frame: ImageBitmap): Promise<void> {
     navigator.vibrate?.([60, 60, 140]);
     this.measurements = [];
-    await this.setStill(held.bitmap, "frame", null);
+    await this.setStill(frame, "frame", null);
   }
 
   /** What the live view still needs for the automatic photo, if anything. */
   private autoPhotoHint(): string | null {
     if (!this.autoPhotoArmed() || !this.mapping || !this.plate || !this.analysis) return null;
-    const seen = this.analysis.markers.filter((m) => m.inlier === true).length;
+    const seen = recognised(this.analysis);
     const total = this.plate.markers.length;
     const what = this.camera.canTakePhotos ? "photo" : "picture";
-    if (seen < total) return `Show all the markers for the ${what} (${seen} of ${total})`;
-    return `All markers seen: hold still for the ${what}`;
+    return seen < total ? `Show all the markers for the ${what} (${seen} of ${total})` : null;
   }
 
   /**
@@ -882,11 +825,11 @@ export class App {
   private async takeAutoPhoto(): Promise<void> {
     if (this.takingPhoto) return;
     this.takingPhoto = true;
-    this.resetHold();
     this.updateControls();
     const wanted = () => this.appMode === "record" && this.recorder === null && this.camera.active;
     const liveBlur = edgeBlurMm(this.analysis);
-    const flash = this.photoFlash() ?? "off";
+    // With the torch on, the photo is lit by it; without, no flash unless chosen.
+    const flash = this.photoFlash() ?? (this.camera.torch ? null : "off");
     let best: { bitmap: ImageBitmap; analysis: Analysis; blur: number } | null = null;
     try {
       for (let attempt = 0; attempt < AUTO_PHOTO_ATTEMPTS && wanted(); attempt++) {

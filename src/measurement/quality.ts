@@ -43,7 +43,8 @@ export interface QualityAssessment {
 export const QUALITY_LIMITS = {
   minPixelsPerMm: { red: 2, yellow: 5 },
   obliqueness: { red: 55, yellow: 30 },
-  rmsPixels: { red: 3, yellow: 1 },
+  // A wide lens alone leaves 1–3 px over a plate filling the picture (the uncertainty grows with it).
+  rmsPixels: { red: 5, yellow: 2 },
   edgeWidth: { red: 6, yellow: 3 },
   coverage: { red: 0.12, yellow: 0.45 },
   jitterMm: { yellow: 0.15 },
@@ -59,7 +60,8 @@ export function assessQuality(q: QualityInputs): QualityAssessment {
   if (q.obliquenessDeg > L.obliqueness.red) red.push("hold-flatter");
   else if (q.obliquenessDeg > L.obliqueness.yellow) yellow.push("hold-flatter");
   if (q.rmsPixels > L.rmsPixels.red) red.push("markers-disagree");
-  else if (q.rmsPixels > L.rmsPixels.yellow || q.outliers > 0) yellow.push("markers-disagree");
+  // One marker left out (a finger, a crease) does not matter: the others carry the plate.
+  else if (q.rmsPixels > L.rmsPixels.yellow || q.outliers > 1) yellow.push("markers-disagree");
   if (q.edgeWidthPixels > L.edgeWidth.red) red.push("too-blurry");
   else if (q.edgeWidthPixels > L.edgeWidth.yellow) yellow.push("too-blurry");
   if (q.coverage < L.coverage.red) red.push("show-more-markers");

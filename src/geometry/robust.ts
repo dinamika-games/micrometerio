@@ -34,7 +34,11 @@ export interface RobustOptions {
   readonly thresholdShare: number;
 }
 
-export const DEFAULT_ROBUST: RobustOptions = { thresholdPixels: 3, thresholdShare: 0.06 };
+// Generous enough for what a flat-plane fit cannot follow (an uncalibrated
+// wide lens, slightly curled paper, rolling shutter of a moving hand: a few
+// pixels at the edges of the picture), still far below a marker misread
+// elsewhere or turned (a whole marker size off).
+export const DEFAULT_ROBUST: RobustOptions = { thresholdPixels: 4, thresholdShare: 0.12 };
 
 function groupSize(group: CorrespondenceGroup): number {
   const pts = group.image;

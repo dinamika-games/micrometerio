@@ -112,4 +112,23 @@ describe("robust fit over markers", () => {
       expect(fit.rmsPixels).toBeLessThan(1);
     }
   });
+  it("keeps every marker through the distortion of a wide uncalibrated lens", () => {
+    // Straight down, 1280×720 video, 70° wide, the plate filling 85 % of the height, strong barrel distortion.
+    const f = 640 / Math.tan((35 * Math.PI) / 180);
+    const k1 = -0.15;
+    const xs = plate.markers.flatMap((m) => m.corners.map(([x]) => Math.abs(x)));
+    const s = (0.85 * 360) / Math.max(...xs);
+    const groups: CorrespondenceGroup[] = plate.markers.map((m) => ({
+      plate: m.corners.map(([x, y]) => ({ x, y })),
+      image: m.corners.map(([x, y]) => {
+        const xn = (s * x) / f;
+        const yn = (s * y) / f;
+        const r2 = xn * xn + yn * yn;
+        return { x: 640 + f * xn * (1 + k1 * r2), y: 360 + f * yn * (1 + k1 * r2) };
+      }),
+    }));
+    const fit = fitRobust(groups)!;
+    expect(fit.inliers).toHaveLength(groups.length);
+    expect(fit.maxPixels).toBeGreaterThan(3);
+  });
 });

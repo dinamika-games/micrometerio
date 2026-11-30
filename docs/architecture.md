@@ -94,9 +94,7 @@ Where the browser can take photos (`ImageCapture`, Chrome on Android), the
 live view does not need the record button:
 
 ```text
-live analysis: plate found, every marker of the plate an inlier,
-   plate moved ≤ 0.25 mm since the last analysis; 3 in a row
-   (and the live view running for ≥ 1.5 s, not recording)
+live analysis: plate found, every marker of the plate an inlier (not recording)
    │
    ▼
 focus: pointsOfInterest = the plate centre, focusMode single-shot (where offered), 0.7 s
@@ -116,12 +114,9 @@ measure mode
 Without `ImageCapture` (Safari, Firefox) a video frame is taken instead:
 
 ```text
-live analysis: plate found, every marker an inlier, plate moved ≤ 0.25 mm
-   │   each such analysis keeps a copy of its frame if its edge blur (mm) is the lowest so far
-   │   the record ring fills: min(analyses / 4, seconds held / 1.5)
-   │   the hold breaks: the ring empties, the kept frame is dropped
-   ▼ ring full
-the sharpest kept frame, analysed like any photo ──► measure mode
+live analysis: plate found, every marker an inlier (not recording)
+   ▼
+that very frame (a copy kept while it is analysed), analysed like any photo ──► measure mode
 ```
 
 ## Rendering

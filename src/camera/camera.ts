@@ -211,9 +211,10 @@ export class Camera {
 
   /**
    * A photo at the camera's full resolution, with the flash as asked (where
-   * there is one). Continuous autofocus is restored afterwards.
+   * there is one; null: as the camera likes, e.g. lit by the torch).
+   * Continuous autofocus is restored afterwards.
    */
-  async takePhoto(flash: FlashMode): Promise<ImageBitmap> {
+  async takePhoto(flash: FlashMode | null): Promise<ImageBitmap> {
     const capture = this.capture;
     if (capture === null) throw new Error("This camera cannot take photos");
     const settings: PhotoSettings = {};
@@ -222,7 +223,7 @@ export class Camera {
       settings.imageWidth = size.width;
       settings.imageHeight = size.height;
     }
-    if (this.flashModes.includes(flash)) settings.fillLightMode = flash;
+    if (flash !== null && this.flashModes.includes(flash)) settings.fillLightMode = flash;
     try {
       // A camera that refuses the settings still takes its own default photo.
       const blob = await withTimeout(
