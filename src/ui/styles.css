@@ -59,15 +59,16 @@ svg { width: 1.4em; height: 1.4em; flex: none; }
 .record-status.enough { border-color: var(--green); }
 
 /* Welcome */
-.welcome { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto;
+.welcome { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: 16px; overflow: auto;
   background: radial-gradient(circle at 1px 1px, rgba(29,42,46,0.14) 1.2px, transparent 1.4px) 0 0 / 18px 18px, var(--paper); }
 .welcome[hidden] { display: none; }
 .welcome-card { max-width: 440px; width: 100%; text-align: center; display: grid; gap: 12px; }
-.welcome-art { width: 100%; height: auto; max-height: 30vh; }
+.welcome-art { width: 100%; height: auto; max-height: min(26dvh, 220px); }
 .welcome h1 { margin: 0; font-size: clamp(1.4rem, 5vw, 1.9rem); line-height: 1.15; font-weight: 900; }
 .welcome p { margin: 0; }
 .welcome-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.privacy { font-size: .85rem; opacity: .7; }
+/* Nothing to do in the toolbar before a camera or a picture: give its room to the welcome. */
+.app[data-mode="welcome"] .toolbar { display: none; }
 
 .big-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 10px 16px; border-radius: var(--radius); border: 3px solid var(--ink); background: #fffdf6; color: var(--ink); font-weight: 900; font-size: 1.05rem; box-shadow: 0 4px 0 var(--ink); cursor: pointer; transition: transform .08s, box-shadow .08s; text-decoration: none; }
 .big-button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
