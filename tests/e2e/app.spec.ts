@@ -13,7 +13,7 @@ interface State {
   combined: number;
   takingPhoto: boolean;
   canTakePhotos: boolean;
-  still: { kind: "photo" | "recording" | "frame" | "other"; width: number; height: number } | null;
+  still: { kind: "photo" | "recording" | "other"; width: number; height: number } | null;
   blobs: { x: number; y: number; length: number; width: number | null }[];
   measurements: number[];
   video: string;
@@ -40,7 +40,7 @@ test("the seeds sample is measured automatically at the press of a button", asyn
   expect(pumpkin.width!).toBeCloseTo(7, 0);
   // Measure mode: only its buttons.
   await expect(page.locator("#save")).toBeVisible();
-  await expect(page.locator("#record")).toBeHidden();
+  await expect(page.locator("#flash")).toBeHidden();
 });
 
 test("measures a distance by dragging a ruler between two points", async ({ page }) => {
@@ -73,20 +73,14 @@ test("the skin spot sample: the ring plate and the spot", async ({ page }) => {
   await expect(page.locator("#flat-view")).toContainText("Photo view");
 });
 
-/** Recording tests: no photo taken by itself in between. */
-async function autoPhotoOff(page: Page): Promise<void> {
-  const button = page.locator("#auto-photo");
-  if ((await button.isVisible()) && (await button.getAttribute("aria-pressed")) === "true") await button.click();
-}
-
 test("takes a photo by itself when every marker is seen, where the camera can take photos", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("./");
   await page.click("#start-camera");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
   test.skip(!(await state(page)).canTakePhotos, "This browser's camera cannot take photos (no ImageCapture)");
-  await expect(page.locator("#auto-photo")).toBeVisible();
-  await expect(page.locator("#auto-photo")).toHaveAttribute("aria-pressed", "true");
+  // No button to take the photo: only the markers seen by the camera.
+  await expect(page.locator("#record, #auto-photo")).toHaveCount(0);
   // A ring shows how far the photo is: the markers read, then taking it.
   await expect(page.locator("#photo-status")).toBeVisible();
   await expect(page.locator("#photo-count")).toHaveText(/markers|No plate|Focusing|Click|Looking|Done/);
@@ -98,39 +92,26 @@ test("takes a photo by itself when every marker is seen, where the camera can ta
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
 });
 
-test("without photos, takes the video frame by itself as soon as every marker is read", async ({ page }) => {
-  test.setTimeout(120_000);
+test("without photos, records by itself as soon as a marker is read, combines, measures and saves", async ({ page }) => {
+  // Recording analyses many frames under a software GPU.
+  test.setTimeout(180_000);
   // A browser without ImageCapture (like Safari or Firefox).
   await page.addInitScript(() => delete (window as unknown as { ImageCapture?: unknown }).ImageCapture);
   await page.goto("./");
   await page.click("#start-camera");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
   expect((await state(page)).canTakePhotos).toBe(false);
-  await expect(page.locator("#auto-photo")).toHaveAttribute("aria-pressed", "true");
-  // No button pressed: as soon as every marker is read, that frame is measured.
-  await expect.poll(async () => (await state(page)).mode, { timeout: 90_000 }).toBe("measure");
-  const s = await state(page);
-  expect(s.still?.kind).toBe("frame");
-  expect(s.combined).toBe(0);
-  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
-});
-
-test("records with the camera until there are enough sharp pictures, combines them, measures and saves", async ({ page }) => {
-  // Recording analyses many frames under a software GPU.
-  test.setTimeout(180_000);
-  await page.goto("./");
-  await page.click("#start-camera");
-  await expect.poll(async () => (await state(page)).mode).toBe("record");
-  await autoPhotoOff(page);
-  await expect.poll(async () => (await state(page)).plate, { timeout: 45_000 }).toBe("standard-80");
+  await expect(page.locator("#record, #auto-photo")).toHaveCount(0);
+  await expect(page.locator("#photo-status")).toBeVisible();
   // Live: no objects looked for, only the markers.
   expect((await state(page)).blobs).toHaveLength(0);
-  await page.click("#record");
-  await expect(page.locator("#record-status")).toBeVisible();
+  // No button pressed: the recording starts by itself, and the ring counts the sharp pictures.
   await expect.poll(async () => (await state(page)).recording?.good ?? -1, { timeout: 60_000 }).toBeGreaterThan(0);
+  await expect(page.locator("#photo-count")).toHaveText(/pictures|Combining/);
   // It stops by itself when there are enough, and combines them.
   await expect.poll(async () => (await state(page)).mode, { timeout: 120_000 }).toBe("measure");
   const s = await state(page);
+  expect(s.still?.kind).toBe("recording");
   expect(s.combined).toBeGreaterThanOrEqual(16);
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
   await expect(page.locator("#find-objects")).toBeEnabled();
@@ -142,19 +123,6 @@ test("records with the camera until there are enough sharp pictures, combines th
   // Back to the camera.
   await page.click("#record-again");
   await expect.poll(async () => (await state(page)).mode).toBe("record");
-});
-
-test("stopping a recording right away keeps the camera running", async ({ page }) => {
-  await page.goto("./");
-  await page.click("#start-camera");
-  await expect.poll(async () => (await state(page)).mode).toBe("record");
-  await autoPhotoOff(page);
-  await expect(page.locator("#photo-status")).toBeHidden();
-  await page.click("#record");
-  await page.click("#record");
-  await expect(page.locator("#hint")).toContainText("Not enough sharp pictures");
-  expect((await state(page)).mode).toBe("record");
-  expect((await state(page)).recording).toBeNull();
 });
 
 test("the back button leaves a sample and the camera for the start screen", async ({ page }) => {

@@ -61,7 +61,11 @@ homography; it is planned for phase 2.
 A hand-held device never stands still, and a single frame is noisy and often
 blurred. So the app has two modes: **record** (the live camera; only markers
 and plate pose are computed, no objects, no grid) and **measure** (one still
-picture with everything).
+picture with everything). There is no button: where the browser cannot take
+photos, the recording starts by itself as soon as a live analysis reads a
+single marker (and again 2 s after a recording without enough sharp frames).
+Where it can, the automatic photo (below) is taken instead: a photo is much
+sharper than combined video frames.
 
 ```text
 camera frame ──► idle vision worker (2-3 workers on devices with the cores)
@@ -73,7 +77,7 @@ gate: plate found, markers spread over it, edges ≤ 6 px, fit ≤ 1.5 px
    ▼
 selection (main thread): blur = hypot(edge width, 2 · rms), in reference px;
    keep the sharpest, drop those > max(1.35 × best, best + 0.5 px)
-   │  16 kept: done (or stopped by hand with ≥ 3; or 30 s)
+   │  16 kept: done (or after 30 s with ≥ 3; fewer: tried again)
    ▼
 fusion, in bands of rows on all workers at once:
    brightness matched per frame and channel; noise per frame from the MAD
@@ -91,10 +95,10 @@ object within 0.07 mm.
 ## Automatic photo
 
 Where the browser can take photos (`ImageCapture`, Chrome on Android), the
-live view does not need the record button:
+live view takes a photo by itself instead of recording:
 
 ```text
-live analysis: plate found, every marker of the plate an inlier (not recording)
+live analysis: plate found, every marker of the plate an inlier
    │
    ▼
 focus: pointsOfInterest = the plate centre, focusMode single-shot (where offered), 0.7 s
@@ -111,13 +115,7 @@ analysed like any photo; edge blur in mm = edge width / px per mm
 measure mode
 ```
 
-Without `ImageCapture` (Safari, Firefox) a video frame is taken instead:
-
-```text
-live analysis: plate found, every marker an inlier (not recording)
-   ▼
-that very frame (a copy kept while it is analysed), analysed like any photo ──► measure mode
-```
+Without `ImageCapture` (Safari, Firefox), the recording above is made instead.
 
 ## Rendering
 

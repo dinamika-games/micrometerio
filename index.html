@@ -31,7 +31,6 @@
         <canvas id="overlay" class="layer overlay"></canvas>
         <video id="video" playsinline muted hidden></video>
         <div id="hint" class="hint" hidden></div>
-        <div id="record-status" class="record-status" hidden aria-live="polite"><b id="record-count"></b><small id="record-detail"></small></div>
         <!-- The automatic photo: a ring that fills as the markers are read, then while the photo is taken and measured. -->
         <div id="photo-status" class="photo-status" hidden aria-live="polite">
           <svg class="photo-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="42" /><circle id="photo-progress" class="progress" cx="50" cy="50" r="42" pathLength="100" /></svg>
@@ -51,15 +50,10 @@
         </section>
       </main>
 
-      <!-- Record mode: hold over the plate; a photo is taken by itself where the camera can, or record.
+      <!-- Record mode: hold over the plate; no button: a photo is taken by itself once every marker is seen, or, without photos, a recording starts at the first marker.
            Measure mode: rulers on the photo or the combined picture. -->
       <nav class="toolbar">
         <button id="flash" class="tool record-only" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-torch" /></svg><span>Flash</span></button>
-        <button id="record" class="record-button record-only" type="button" aria-label="Record">
-          <svg class="record-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="45" /><circle id="record-progress" class="progress" cx="50" cy="50" r="45" pathLength="100" /></svg>
-          <span class="record-dot"></span>
-        </button>
-        <button id="auto-photo" class="tool record-only" type="button" hidden><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg><span>Auto photo</span></button>
         <button id="record-again" class="tool measure-only" type="button"><svg viewBox="0 0 24 24"><use href="#i-camera" /></svg><span>Camera</span></button>
         <button id="find-objects" class="tool measure-only" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#i-wand" /></svg><span>Auto measure</span></button>
         <button id="clear-measurements" class="tool measure-only" type="button"><svg viewBox="0 0 24 24"><use href="#i-trash" /></svg><span>Clear</span></button>
@@ -119,7 +113,7 @@
         <li><b>Flat things measure best.</b> Things sticking up look bigger: 5 mm high with the phone 10 cm away looks about 5 % bigger.</li>
         <li><b>Zooming in</b> on the screen makes things bigger, but does not show more detail than the camera saw.</li>
         <li><b>Print at 100 %</b> and check the bars. Keep the paper flat.</li>
-        <li><b>Hold still</b>, in good light, straight above the plate. A picture is taken by itself as soon as every marker is seen: a sharp photo where the camera can, otherwise the video picture. Or record: the sharpest pictures are combined into one, with much less noise.</li>
+        <li><b>Hold still</b>, in good light, straight above the plate. No button to press: where the camera can, a sharp photo is taken by itself as soon as every marker is seen; otherwise the video is recorded as soon as a marker is seen, and the sharpest pictures are combined into one, with much less noise.</li>
         <li><b>Skin spots:</b> Micrometerio is a toy for exploring, not a medical device. If a spot changes, grows, itches or bleeds, show it to a doctor.</li>
       </ul>
       <p class="note">Targets (not guaranteed): handheld phone 0.2–0.5 mm; see docs/accuracy.md.</p>
