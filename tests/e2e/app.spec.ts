@@ -58,7 +58,36 @@ test("measures a distance by dragging a ruler between two points", async ({ page
   expect(Math.abs(length - 30)).toBeLessThan(0.3);
 });
 
-test("the skin spot sample: the ring plate and the spot", async ({ page }) => {
+test("a ruler tapped on is selected and can be deleted", async ({ page }) => {
+  await page.goto("./?sample=sample-standard-80");
+  await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("standard-80");
+  const a = (await pagePoint(page, -15, -15))!;
+  const b = (await pagePoint(page, 15, -15))!;
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  expect((await state(page)).measurements).toHaveLength(1);
+  const button = page.locator("#delete-ruler");
+  await expect(button).toBeHidden();
+  // A tap on the line selects the ruler, without starting a new one.
+  const mid = (await pagePoint(page, 0, -15))!;
+  await page.mouse.click(mid.x, mid.y);
+  await expect(button).toBeVisible();
+  expect((await state(page)).measurements).toHaveLength(1);
+  // A tap elsewhere only unselects.
+  const away = (await pagePoint(page, 10, 15))!;
+  await page.mouse.click(away.x, away.y);
+  await expect(button).toBeHidden();
+  expect((await state(page)).measurements).toHaveLength(1);
+  // Select again and delete.
+  await page.mouse.click(mid.x, mid.y);
+  await button.click();
+  await expect(button).toBeHidden();
+  expect((await state(page)).measurements).toHaveLength(0);
+});
+
+test("the skin spot sample: the ring plate and the spot",async ({ page }) => {
   await page.goto("./?sample=sample-ring-30");
   await expect.poll(async () => (await state(page)).plate, { timeout: 20_000 }).toBe("ring-30");
   await expect(page.locator("#find-objects")).toBeEnabled();

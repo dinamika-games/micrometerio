@@ -40,6 +40,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** Keep the last plate for this long when it is lost for a moment (live). */
 const PLATE_GRACE_S = 0.5;
 const HANDLE_RADIUS_CSS = 26;
+/** How close to a ruler's line a tap selects it, CSS px. */
+const LINE_HIT_CSS = 14;
 const LOUPE_RADIUS_CSS = 70;
 const LOUPE_MAGNIFICATION = 3;
 /** Extra vision workers for recording (besides the main one), at most. */
@@ -157,6 +159,7 @@ export class App {
   // Measuring.
   private measurements: Measurement[] = [];
   private nextMeasurementId = 1;
+  /** The ruler tapped on: highlighted, with the delete button beside it. */
   private selected: Measurement | null = null;
   private loupe: Loupe | null = null;
   private sparkles: Sparkle[] = [];
@@ -240,6 +243,13 @@ export class App {
       this.selected = null;
       this.objectsShown = false;
       this.updateControls();
+    });
+    $("delete-ruler").addEventListener("click", () => this.deleteSelected());
+    window.addEventListener("keydown", (e) => {
+      if ((e.key === "Delete" || e.key === "Backspace") && this.selected && !(e.target instanceof HTMLInputElement) && !document.querySelector("dialog[open]")) {
+        e.preventDefault();
+        this.deleteSelected();
+      }
     });
     $("switch-camera").addEventListener("click", () => {
       ($("menu-sheet") as HTMLDialogElement).close();
@@ -1190,6 +1200,27 @@ export class App {
     return best;
   }
 
+  /** The ruler whose line passes close to `p` (device px). */
+  private hitLine(p: Xy): Measurement | null {
+    let best: Measurement | null = null;
+    let bestDistance = LINE_HIT_CSS * this.dpr;
+    for (const measurement of this.measurements) {
+      if (measurement.points.length !== 2) continue;
+      const a = this.plateToDevice(measurement.points[0]);
+      const b = this.plateToDevice(measurement.points[1]);
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
+      const d = Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+      if (d < bestDistance) {
+        best = measurement;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
   private plateToDevice(p: Xy): Xy | null {
     return plateToScreen({ mode: this.mode, view: this.view(), mapping: this.mapping } as RenderScene, p);
   }
@@ -1210,9 +1241,15 @@ export class App {
     if (this.pointers.size > 2) return;
     if (this.appMode === "measure" && this.mapping) {
       const hit = this.hitHandle(p);
+      const line = hit ? null : this.hitLine(p);
       if (hit) {
         this.drag = { kind: "point", measurement: hit.measurement, index: hit.index, created: false, moved: false };
         this.selected = hit.measurement;
+      } else if (line || this.selected) {
+        // On a ruler: select it (the delete button shows). Elsewhere with one selected: only unselect.
+        this.selected = line;
+        this.drag = { kind: "pan", lastX: p.x, lastY: p.y };
+        return;
       } else {
         const at = this.deviceToPlate(p);
         if (!at) return;
@@ -1225,7 +1262,6 @@ export class App {
           this.measurements.push(m);
           this.drag = { kind: "point", measurement: m, index: 1, created: true, moved: false };
         }
-        this.selected = this.drag.measurement;
       }
       this.updateLoupe(p);
       return;
@@ -1293,6 +1329,44 @@ export class App {
 
   private removeMeasurement(m: Measurement): void {
     this.measurements = this.measurements.filter((x) => x !== m);
+    if (this.selected === m) this.selected = null;
+  }
+
+  private deleteSelected(): void {
+    if (!this.selected) return;
+    this.removeMeasurement(this.selected);
+    this.drag = null;
+    this.loupe = null;
+  }
+
+  /** The delete button beside the selected ruler, away from its label; hidden while dragging. */
+  private placeDeleteButton(): void {
+    const button = $<HTMLButtonElement>("delete-ruler");
+    // Gone with the rulers (a new picture, Clear...): nothing selected any more.
+    if (this.selected && !this.measurements.includes(this.selected)) this.selected = null;
+    const m = this.selected;
+    let at: Xy | null = null;
+    if (m && this.appMode === "measure" && this.mapping && this.drag?.kind !== "point") {
+      const a = this.plateToDevice(m.points[0]);
+      const b = m.points.length === 2 ? this.plateToDevice(m.points[1]) : a;
+      if (a && b) {
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        // The label sits on the -normal side: the button on the other, past the handles.
+        const off = 40 * this.dpr;
+        const [nx, ny] = len > 1 ? [-(b.y - a.y) / len, (b.x - a.x) / len] : [0, -1];
+        const r = 26 * this.dpr;
+        at = {
+          x: Math.max(r, Math.min(this.width - r, (a.x + b.x) / 2 + nx * off)),
+          y: Math.max(r, Math.min(this.height - r, (a.y + b.y) / 2 + ny * off)),
+        };
+      }
+    }
+    if (!at) {
+      button.hidden = true;
+      return;
+    }
+    button.hidden = false;
+    button.style.transform = `translate(${at.x / this.dpr}px, ${at.y / this.dpr}px)`;
   }
 
   private wheel(e: WheelEvent): void {
@@ -1335,6 +1409,7 @@ export class App {
     }
     this.sparkles = stepSparkles(this.sparkles, dt);
     drawOverlay(this.overlay, this.overlayScene(scene));
+    this.placeDeleteButton();
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -1377,7 +1452,7 @@ export class App {
     const measurements = valid
       ? this.measurements.map((m) => ({
           points: m.points,
-          selected: m === this.selected && this.drag?.kind === "point",
+          selected: m === this.selected || (this.drag?.kind === "point" && this.drag.measurement === m),
           label: m.points.length === 2 ? this.lineLabel(m.points[0], m.points[1], PALETTE.distance, "", 1, ENDPOINT_PIXELS.manual) : null,
         }))
       : [];

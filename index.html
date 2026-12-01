@@ -31,6 +31,8 @@
         <canvas id="overlay" class="layer overlay"></canvas>
         <video id="video" playsinline muted hidden></video>
         <div id="hint" class="hint" hidden></div>
+        <!-- Beside the ruler tapped on: take it away. -->
+        <button id="delete-ruler" class="delete-ruler" type="button" aria-label="Delete the ruler" hidden><svg viewBox="0 0 24 24"><use href="#i-trash" /></svg></button>
         <!-- The automatic photo: a ring that fills as the markers are read, then while the photo is taken and measured. -->
         <div id="photo-status" class="photo-status" hidden aria-live="polite">
           <svg class="photo-ring" viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="42" /><circle id="photo-progress" class="progress" cx="50" cy="50" r="42" pathLength="100" /></svg>
